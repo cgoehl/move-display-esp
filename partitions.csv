@@ -1,0 +1,6 @@
+# Only for `idf.py flash` during development. Installed through Launcher, the
+# app lands in a partition of Launcher's table and this file is not used.
+# The app needs no data partition of its own (settings are on the SD card).
+# Name,   Type, SubType, Offset,  Size
+nvs,      data, nvs,     0x9000,  0x6000
+factory,  app,  factory, 0x10000, 3M

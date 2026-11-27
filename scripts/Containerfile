@@ -1,0 +1,5 @@
+# ESP-IDF v5.4.1 with a newer component manager. The image's own (2.1.2)
+# cannot parse the manifests of newer esp_hosted releases, which its solver
+# reads even when esp_hosted is pinned to 1.4.0.
+FROM docker.io/espressif/idf:v5.4.1
+RUN /opt/esp/python_env/idf5.4_py3.12_env/bin/pip install --no-cache-dir "idf-component-manager==2.5.2"

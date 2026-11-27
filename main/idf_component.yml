@@ -1,0 +1,12 @@
+## Pinned on purpose: these are the versions M5Stack's Tab5 user demo ships
+## with the C6's stock esp-hosted slave (v1.4.1), which is never reflashed.
+## See docs/CONCEPT.md, "Constraints".
+dependencies:
+  idf: "5.4.1"
+  espressif/esp_hosted: "1.4.0"
+  espressif/esp_wifi_remote: "0.8.5"
+  espressif/esp_lcd_ili9881c: "1.0.1"
+  # Transitive, pinned to the demo's lock (newer releases need a newer
+  # component manager than ESP-IDF v5.4.1's image has).
+  espressif/eppp_link: "1.1.2"
+  espressif/esp_serial_slave_link: "1.1.1~1"

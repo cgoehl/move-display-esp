@@ -18,7 +18,7 @@ See [docs/CONCEPT.md](docs/CONCEPT.md) for the design.
 
    ```ini
    ssid = "My Network"
-   pass = "secret"
+   pass = "password"
    host = move.local
    ```
 

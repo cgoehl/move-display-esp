@@ -92,12 +92,14 @@ Layout:
 ## Settings: `move-display.cfg` on the SD card
 
 Read once at boot; change the file and reset to apply. Plain `key = value`
-lines, `#` starts a comment, values may be put in double quotes (to keep
-leading or trailing spaces or a `#`).
+lines. A line starting with `#` is a comment, and so is the rest of a line
+after whitespace followed by `#` (so `fg = #ffffff` is a colour, not a
+comment). Values may be put in double quotes to keep leading or trailing
+spaces or a ` #`.
 
 ```ini
 ssid = "My Network"
-pass = "secret"         # empty or missing: open network
+pass = "password"      # empty or missing: open network
 host = move.local       # mDNS name or IPv4 address of the Move
 rotation = 0            # 0 or 180 (which side the USB port is on)
 fg = #ffffff            # pixel colour
@@ -156,6 +158,13 @@ maps gestures to those CCs.
 
 1. Build: `scripts/build.sh` (ESP-IDF in a container, podman or docker).
    Output: `dist/move-display-tab5.bin`, an app image.
+   - The container is `espressif/idf:v5.4.1` with component manager 2.5.2
+     (`scripts/Containerfile`). The image's own 2.1.2 fails: its solver
+     reads the manifests of every esp_hosted release, and newer ones use a
+     syntax it cannot parse, even though 1.4.0 is pinned.
+   - `dependencies.lock` is committed. Its component hashes are the same as
+     in M5Stack's user demo lock, i.e. the same code that runs against the
+     stock C6 slave.
 2. Copy it to the SD card, install it with Launcher, put
    `move-display.cfg` in the card's root.
 3. For development without Launcher, `idf.py flash` writes our own

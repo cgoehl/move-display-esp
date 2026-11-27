@@ -1,0 +1,42 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  core:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unit tests (ASan/UBSan)
+        run: make -C core test SAN=1
+      - name: Interop with the move-display daemon
+        # Skipped when the move-display repo cannot be cloned (private).
+        run: |
+          if git clone --depth 1 https://github.com/cgoehl/move-display.git ../move-display; then
+            make -C core interop
+            make -C core check-protocol
+          else
+            echo "::notice::move-display not reachable; interop skipped"
+          fi
+
+  firmware:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # the release step
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image
+        run: docker build -t localhost/move-display-tab5-idf:5.4.1 -f scripts/Containerfile scripts
+      - name: Build firmware
+        run: scripts/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: move-display-tab5
+          path: dist/move-display-tab5.bin
+      - name: Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/move-display-tab5.bin move-display.cfg.example --title "$GITHUB_REF_NAME" --generate-notes
