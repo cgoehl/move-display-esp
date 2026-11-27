@@ -1,0 +1,16 @@
+# move-display-tab5 settings. Copy to the SD card's root as
+# move-display.cfg, then reset the Tab5. Only ssid is required.
+# A '#' after whitespace starts a comment; quote values that need spaces
+# at either end or a " #".
+
+ssid = "My Network"
+pass = "password"      # empty or missing: open network
+host = move.local       # mDNS name or IPv4 address of the Move
+
+rotation = 0            # 0 or 180: turn the picture if it is upside down
+fg = #ffffff            # pixel colour
+bg = #000000            # background colour
+
+brightness = 80         # backlight, 1..100 %
+dim_after = 60          # seconds without signal before dimming; 0 = never
+dim_brightness = 10     # backlight while dimmed, 0..100 %
