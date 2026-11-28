@@ -1,41 +1,24 @@
-# The hardware-free core (../core) is built into main; it is also built and
-# tested on the PC with core/Makefile.
+# The board-independent app. The board is the component "board" from
+# boards/<BOARD>/board (hal.h); core/ and components/ are the rest.
 idf_component_register(
     SRCS
         "app_main.c"
-        "board.c"
         "display.c"
         "md_ssh_client.c"
         "net.c"
-        "panel/esp_lcd_st7123.c"
         "ssh_start.c"
         "touch.c"
-        "../core/md_cfg.c"
-        "../core/md_gesture.c"
-        "../core/md_receiver.c"
-        "../core/md_render.c"
-        "../core/md_ssh.c"
-        "../core/md_sshstart.c"
-        "../core/md_text.c"
-    INCLUDE_DIRS "." "../core"
+    INCLUDE_DIRS "."
     REQUIRES
-        driver
+        board
+        core
         esp_app_format
-        esp_driver_i2c
-        esp_driver_ledc
-        esp_driver_sdspi
-        esp_driver_spi
         esp_event
-        esp_hw_support
-        esp_lcd
-        espressif__esp_lcd_touch_gt911
-        espressif__esp_lcd_touch_st7123
         esp_netif
         esp_timer
         esp_wifi
-        fatfs
+        md_hal
         libssh2
         lwip
         mbedtls
-        sdmmc
 )

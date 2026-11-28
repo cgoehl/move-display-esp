@@ -6,5 +6,5 @@
 
 #include "md_cfg.h"
 
-/* After board_panel_init. Without a touch controller it logs and returns. */
+/* After hal_display_init. Without a touch controller it logs and returns. */
 void touch_start(const struct md_cfg *cfg);

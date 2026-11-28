@@ -1,117 +1,89 @@
-# Concept: the Move's screen on the M5Stack Tab5
+# Concept: move-display-esp
 
-The Tab5 is the receiver for the `move-display-d` daemon from
-[move-display-module](https://github.com/cgoehl/move-display-module). It shows the Move's 128×64 screen full
-screen on the Tab5's 5" 1280×720 panel.
+ESP-IDF firmware that shows the Ableton Move's screen on an ESP32 board
+with a screen: a receiver for the `move-display-d` daemon from
+[move-display-module](https://github.com/cgoehl/move-display-module). The
+board-specific parts are behind `hal.h`; the first board is the M5Stack
+Tab5 ([boards/tab5/README.md](../boards/tab5/README.md)).
 
 The wire protocol is defined in move-display-module's
 [`docs/PROTOCOL.md`](https://github.com/cgoehl/move-display-module/blob/main/docs/PROTOCOL.md) (v1); why it is
 Wi-Fi, UDP and whole frames is its
 [`docs/ARCHITECTURE.md`](https://github.com/cgoehl/move-display-module/blob/main/docs/ARCHITECTURE.md). This repo
 implements the client rules and the ssh start; Move-side changes go to
-move-display-module. The daemon serves up to 4 clients, so several Tab5s
-can mirror at the same time.
+move-display-module. The daemon serves up to 4 clients, so several
+receivers can mirror at the same time.
 
 ## Constraints
 
-1. **Coexist with M5 Launcher and other firmware.** The Tab5 is shared with
-   other apps through [Launcher](https://github.com/bmorcelli/Launcher). We
-   ship a plain ESP-IDF **app image** that Launcher installs from the SD card
-   into one of its app partitions. The firmware:
-   - needs no partition of its own (no NVS namespace, no SPIFFS, no data
-     partition) and keeps its settings on the SD card;
-   - never writes the flash: no NVS writes (Wi-Fi config storage is
-     `WIFI_STORAGE_RAM`, `nvs_flash_init` is never called), no `otadata`,
-     no `esp_ota_*` calls, no coredump to flash;
-   - leaves the SD card as it was, except for its own ssh files: on first
-     boot it creates `move-display.key` and `move-display.key.pub`, and
-     after the first login `move-display.known_host` (create-only, each
+1. **Never write the flash.** Boards are often shared with other firmware
+   (the Tab5 through Launcher), so the firmware is a plain app image:
+   - no partition of its own (no NVS namespace, no SPIFFS, no data
+     partition); settings live on the board's storage (an SD card);
+   - no NVS writes (Wi-Fi config storage is `WIFI_STORAGE_RAM`,
+     `nvs_flash_init` is never called), no `otadata`, no `esp_ota_*` calls,
+     no coredump to flash;
+   - storage is left as it was, except for the firmware's own ssh files:
+     on first boot it creates `move-display.key` and `move-display.key.pub`,
+     and after the first login `move-display.known_host` (create-only, each
      once; see [SSH_START.md](SSH_START.md)).
-2. **The Wi-Fi co-processor is not reflashed.** The Tab5's ESP32-C6 runs
-   M5Stack's stock esp-hosted slave (`ESP32C6-WiFi-SDIO-Interface-V1.4.1`).
-   The host side pins the component versions that M5Stack's own user demo
-   ships with that slave: `espressif/esp_hosted` **1.4.0** and
-   `espressif/esp_wifi_remote` **0.8.5**, on ESP-IDF **v5.4.1**. Changing
-   any of these is a compatibility decision, not a routine update.
-
-## Hardware
-
-| Part | Detail | Source |
-|---|---|---|
-| SoC | ESP32-P4 (2× RISC-V 360/400 MHz), 32 MB PSRAM, 16 MB flash | M5Stack |
-| Wi-Fi | ESP32-C6 over SDIO: CLK 12, CMD 13, D0–D3 11/10/9/8, reset 15 | M5 user demo sdkconfig, Launcher board file |
-| Panel | 720×1280 portrait, MIPI-DSI 2 lanes, RGB565 | M5 BSP |
-| Panel controller | **two variants:** ILI9881C (touch GT911) or ST7123 (touch ST7123 at I2C 0x55) | M5 BSP detects by probing touch |
-| DSI PHY power | on-chip LDO 3, 2500 mV | M5 BSP |
-| Backlight | GPIO 22, LEDC PWM | M5 BSP |
-| I2C (system) | SDA 31, SCL 32; IO expanders PI4IOE5V6408 at 0x43, 0x44 | M5 BSP |
-| IO expander 0x43 | P4 LCD reset, P5 touch reset (and speaker, ext 5 V, camera) | M5 BSP |
-| IO expander 0x44 | P0 Wi-Fi (C6) power enable, P3 USB 5 V | M5 BSP |
-| microSD | SPI mode: CS 42, SCK 43, MISO 39, MOSI 44; IO power on-chip LDO 4 (3.3 V) | Launcher board file, M5 BSP |
-
-The panel controller variant is detected at boot the way the M5 BSP does it:
-a GT911 answering on I2C means ILI9881C, the ST7123 touch at 0x55 means
-ST7123.
+2. **Board constraints are the board's.** The Tab5's (Launcher, the stock
+   Wi-Fi co-processor firmware and the pinned components that go with it)
+   are in [boards/tab5/README.md](../boards/tab5/README.md).
 
 ## Firmware
 
-**C on ESP-IDF v5.4.1.** ESP-IDF has drivers for MIPI-DSI and the
-esp-hosted SDIO link (the Rust `no_std` HALs do not), and M5Stack's own code
-(BSP, panel init sequences) is C. The protocol header is the
-daemon's `protocol.h`, copied unchanged.
+**C on ESP-IDF v5.4.1.** ESP-IDF has drivers for what the boards need
+(MIPI-DSI and the esp-hosted SDIO link on the Tab5), and vendor code (BSPs,
+panel init sequences) is C. The protocol header is the daemon's
+`protocol.h`, copied unchanged.
 
 Layout:
 
 - `core/`: everything without hardware, plain C11, tested on the PC
-  (`make -C core test`):
+  (`make -C core test`), and an IDF component:
   - `protocol.h`: copied from move-display-module `daemon/protocol.h`
   - `md_receiver`: the client rules (HELLO pacing, session/seq acceptance,
     refresh skipping, no-signal timeout), testable without a clock
   - `md_cfg`: the config-file parser
-  - `md_render`: 128×64 page layout → rotated, scaled RGB565 panel buffer
   - `md_text`: status screens, drawn into a 128×64 frame
-  - `md_ssh`: base64, the public key line, host key lines
-  - `md_sshstart`: when to start the daemon over ssh, back-off, status text
-- `main/`: ESP-IDF glue: board bring-up, panel, SD card, Wi-Fi, the mirror
-  task, the ssh task (`ssh_start.c`), and `md_ssh_client.c` (libssh2 and
-  mbedTLS only, also built on the PC: `make -C core ssh-interop`)
+  - `md_gesture`, `md_light`: touch gestures, brightness as seen
+  - `md_ssh`, `md_sshstart`: ssh formats, when to start the daemon
+  - `md_render`: 128×64 → a rotated, scaled RGB565 portrait panel (the
+    Tab5's; there for its PC tests)
+- `main/`: the app, the same for every board: Wi-Fi, the mirror task,
+  status screens and light (`display.c`), the touch task, the ssh task
+  (`ssh_start.c`) and `md_ssh_client.c` (libssh2 and mbedTLS only, also
+  built on the PC: `make -C core ssh-interop`)
+- `components/md_hal/hal.h`: the board interface
 - `components/libssh2/`: libssh2 1.11.1 with its mbedTLS backend, vendored
   (BSD-3-Clause)
-- `main/panel/`: the two panel drivers' init sequences and the ST7123
-  driver, vendored from M5Stack/Espressif (Apache-2.0)
+- `boards/<board>/`: one board: its `board` component (implements `hal.h`),
+  `sdkconfig.defaults`, `partitions.csv`, `dependencies.lock`
 
-## Picture
+## Boards and the HAL
 
-- **Landscape**, full screen, aspect ratio kept, nearest neighbour. The
-  largest integer scale that fits 1280×720 is **10** (720/64 = 11.25), so the
-  image is 1280×640 with 40 px bars above and below, in the background
-  colour.
-- The panel is portrait, so every frame is rotated while it is scaled. That
-  is cheap: each of the 128 source columns becomes one 720-pixel panel row,
-  computed once and copied 10 times (1280 `memcpy`s of 1440 bytes per frame).
-  The PPA (pixel accelerator) is not needed.
-- **Two framebuffers** in PSRAM. A frame is drawn into the hidden one, which
-  is then shown at the next refresh: no tearing.
-- **Colours:** foreground and background are configurable (default white on
-  black).
-- **Status screens** (no SD card, bad config, Wi-Fi, name resolution, no
-  reply) are drawn into a 128×64 frame with a 6×10 font and shown
-  through the same path as the Move's frames, so they look like the Move's
-  own screen. They say what failed on which layer, in the usual system
-  terms, one line each:
+`hal.h` is what a board provides; `main/` uses nothing else of the
+hardware.
 
-  | situation | screen |
-  |---|---|
-  | joining Wi-Fi | `Wi-Fi: connecting`, `Wi-Fi: AP not found`, `Wi-Fi: auth failed` or `Wi-Fi: reason N` (the driver's disconnect reason); the SSID |
-  | looking up the Move | `resolving` / host, then host / `name not resolved` (retried every second) |
-  | resolved, no picture | host; its address; `udp 7690: waiting` for the first 3 s, then `udp 7690: no reply`; below it the ssh start (see SSH_START.md) |
-  | daemon has nothing to send | host; address; `daemon: no source` / `Mirror Display off?` |
-  | daemon stopped | host; address; `daemon sent STOPPING` |
+| | call | the board does |
+|---|---|---|
+| start | `hal_init`, `hal_board_name` | power, buses, expanders; its name in `boards/` (logs, HELLO name and ssh key comment `move-display-<name>`) |
+| display | `hal_display_init(rotation)`, `hal_display_set_rotation` | panel and backlight up |
+| | `hal_display_show(frame, fg, bg)` | draws the Move's raw 128×64 pixels (PROTOCOL.md page layout) in two colours, scaled to its panel as it sees fit |
+| | `hal_display_set_light(light)` | light 0..1 of full (already "as seen"); splits it between backlight and pixel dimming; returns 1 if the pixels changed, and the app shows the last frame again |
+| touch | `hal_touch_init`, `hal_touch_read(&x, &y)` | the first touch point in the picture as seen, x -1 left .. 1 right, y -1 bottom .. 1 top |
+| storage | `hal_storage_read`, `hal_storage_write_new` | the settings and ssh files; never replaces a file |
 
-  UDP cannot report "refused" here: lwIP does not pass ICMP port
-  unreachable to UDP sockets, so a Move without the daemon and a Move that
-  is off both read `no reply`. The ssh start's TCP connect tells them apart
-  (`connection refused` means the host is there).
+Threads: frames from the mirror task, the light from any task (serialised
+in `main/display.c`), touch from the touch task.
+
+Build: `scripts/build.sh <board>` sets `BOARD`, which picks
+`boards/<board>/board` as the component `board`, adds
+`boards/<board>/sdkconfig.defaults` to the common one, uses
+`boards/<board>/dependencies.lock`, and builds in `build/<board>`. The image
+is `move-display-<board>.bin`. ESP-IDF builds one chip per build, so a
+board is also a chip choice.
 
 ## Settings: `move-display.cfg` on the SD card
 
@@ -154,7 +126,7 @@ Launcher does on the Tab5. Nothing else uses it.
   is. After 10 s without a reply a name is looked up again (DHCP may have
   moved the Move).
 - One UDP socket, HELLO every 1000 ms with the client name
-  `move-display-tab5`, frames drawn as soon as they arrive (newest wins).
+  `move-display-<board>`, frames drawn as soon as they arrive (newest wins).
 - When HELLOs get no answer for 3 s, the daemon is started over ssh with a
   key that can only do that, then retried after 10 s, 30 s and every 60 s.
   See [SSH_START.md](SSH_START.md).
@@ -166,43 +138,31 @@ signal and comes back with the first frame. No sleep modes in v1.
 
 ## Touch: the backlight only
 
+On boards with touch (`hal_touch_read`, normalised to -1..1 in the picture
+as seen; `core/md_gesture` does the rest, tested on the PC):
+
 | gesture | does |
 |---|---|
-| swipe up / down, anywhere | brightness follows the finger: 540 px of travel is the whole range, level 1–100 |
+| swipe up / down, anywhere | brightness follows the finger: three quarters of the screen height is the whole range, level 1–100 |
 | double tap | backlight off, or back on |
 | any touch | wakes a dimmed backlight for `dim_after` seconds |
 
 Levels are brightness as seen: the eye sees ratios, so the light is
 exponential in the level, the same factor (about 7 %) per step, from
-0.125 % of full at 1 to full at 100 (`md_light_split`):
+0.125 % of full at 1 to full at 100 (`core/md_light`):
 
 | level | 1 | 10 | 30 | 50 | 70 | 80 | 90 | 100 |
 |---|---|---|---|---|---|---|---|---|
 | light, % of full | 0.13 | 0.23 | 0.9 | 3.4 | 13 | 26 | 51 | 100 |
 
-The backlight is set in 0.01 % steps (12-bit PWM) and carries the light
-down to 0.5 %; below that (levels 1 to about 20) it stays at 0.5 % and the
-picture's colours dim instead, to 25 % of `fg`/`bg`. A backlight at a few
-percent is still bright, and much lower the LED is not reliable.
-`brightness` and `dim_brightness` use the same levels.
+How a board reaches that light is its own business (`hal_display_set_light`):
+a backlight at a few percent is still bright, and much lower an LED is not
+reliable, so a board sets its backlight down to the lowest steady level and
+dims the picture's colours below that (`md_light_split` helps; the Tab5's
+floor is 0.5 %). `brightness` and `dim_brightness` use the same levels.
 
 The level lasts until reset; `brightness` in `move-display.cfg` stays the
 start value (the firmware never rewrites the settings file).
-
-- Controllers: GT911 (at 0x14 or 0x5D) on the ILI9881C variant, ST7123
-  (0x55) on the other, found by the same probe that picks the panel. The
-  drivers are Espressif's `esp_lcd_touch_gt911` 1.1.3 and
-  `esp_lcd_touch_st7123` 1.0.0, the versions (and hashes) of M5Stack's
-  user demo. Polled every 20 ms, no interrupt line.
-- The GT911 is woken on every start as M5GFX does it (INT, GPIO 23, low
-  58 ms, high 2 ms, then input). Launcher leaves it asleep, and asleep it
-  still answers I2C, with an empty configuration (version 0, 0×0) and never
-  a touch. LCD and touch also get a reset pulse through IO expander 1.
-- Coordinates are panel pixels (portrait 720×1280, no swap or mirror, as
-  the BSP sets them); `md_view_from_panel` turns them into the landscape
-  view for `rotation` 0 or 180, the inverse of `md_render`'s mapping, so
-  "up" is up as you look at it. `core/md_gesture` does the rest and is
-  tested on the PC.
 
 ### Why not control the Move
 
@@ -222,37 +182,5 @@ the screen to the same segment. There is no such common path for input, so
 control would need one adapter per platform, each on undocumented
 internals, or a shared input convention adopted by Schwung and Movy (a
 change in Schwung, which this project must not require). Gestures that act
-on the Tab5 alone work the same however the Move was booted.
+on the receiver alone work the same however the Move was booted.
 
-## Install
-
-1. Build: `scripts/build.sh` (ESP-IDF in a container, podman or docker).
-   Output: `dist/move-display-tab5.bin`, an app image.
-   - The container is `espressif/idf:v5.4.1` with component manager 2.5.2
-     (`scripts/Containerfile`). The image's own 2.1.2 fails: its solver
-     reads the manifests of every esp_hosted release, and newer ones use a
-     syntax it cannot parse, even though 1.4.0 is pinned.
-   - `dependencies.lock` is committed. Its component hashes are the same as
-     in M5Stack's user demo lock, i.e. the same code that runs against the
-     stock C6 slave.
-2. Copy it to the SD card, install it with Launcher, put
-   `move-display.cfg` in the card's root.
-3. Boot once, then add `move-display.key.pub` (now on the card) to the Move
-   with the Move Display tool ([SSH_START.md](SSH_START.md), section 2).
-4. For development without Launcher, `idf.py flash` writes our own
-   bootloader and partition table. **That replaces Launcher**; use it only on
-   a Tab5 that does not need it.
-
-## To check on the hardware
-
-- Which panel variant the Tab5 has, and that both init paths work.
-- Rotation 0 vs 180 relative to the USB port; the colour order if a
-  non-grey `fg`/`bg` comes out wrong.
-- That the stock C6 slave and esp_hosted 1.4.0 connect as in M5's demo, and
-  that Wi-Fi works with no NVS (`WIFI_STORAGE_RAM`, no `nvs_flash_init`).
-- That Launcher accepts and boots the image.
-- Latency end to end.
-- ssh start: handshake time on the P4, against the Move's OpenSSH 8.9;
-  that the Move's sshd accepts the key from `ableton`'s `authorized_keys`
-  with `StrictModes`; that FAT writes of the key files work on the cards in
-  use.

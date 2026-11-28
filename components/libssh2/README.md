@@ -21,7 +21,7 @@ handed to `mbedtls_pk_parse_key()` without being set. mbedTLS parses PEM only
 if the last byte is NUL, so loading an ECDSA key from memory failed or
 worked depending on what the allocator left there ("Callback returned
 error" on login, about every other time on a PC). The patch sets the byte to
-0 (one line, marked `move-display-tab5`). Upstream has since rewritten this
+0 (one line, marked `move-display-esp`). Upstream has since rewritten this
 code; drop the patch when moving to a release that has.
 
 ## Ours, not upstream

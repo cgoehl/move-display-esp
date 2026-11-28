@@ -30,15 +30,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Build image
-        run: docker build -t localhost/move-display-tab5-idf:5.4.1 -f scripts/Containerfile scripts
-      - name: Build firmware
-        run: scripts/build.sh
+        run: docker build -t localhost/move-display-esp-idf:5.4.1 -f scripts/Containerfile scripts
+      - name: Build every board
+        run: for b in boards/*/; do scripts/build.sh "$(basename "$b")"; done
       - uses: actions/upload-artifact@v4
         with:
-          name: move-display-tab5
-          path: dist/move-display-tab5.bin
+          name: move-display-esp
+          path: dist/*.bin
       - name: Release
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/move-display-tab5.bin move-display.cfg.example --title "$GITHUB_REF_NAME" --generate-notes
+        run: gh release create "$GITHUB_REF_NAME" dist/*.bin move-display.cfg.example --title "$GITHUB_REF_NAME" --generate-notes

@@ -1,19 +1,16 @@
 #include "touch.h"
 
-#include "board.h"
 #include "display.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "hal.h"
 #include "md_gesture.h"
 
 static const char *TAG = "touch";
 
 #define POLL_MS 20
-
-static esp_lcd_touch_handle_t s_tp;
-static int s_rotation;
 
 static void touch_task(void *arg)
 {
@@ -23,25 +20,18 @@ static void touch_task(void *arg)
     int down_level = -1; /* brightness when the finger came down */
     for (;;) {
         vTaskDelay(pdMS_TO_TICKS(POLL_MS));
-        uint16_t x[1], y[1];
-        uint8_t n = 0;
-        int pressed = 0, vx = 0, vy = 0;
-        if (esp_lcd_touch_read_data(s_tp) == ESP_OK &&
-            esp_lcd_touch_get_coordinates(s_tp, x, y, NULL, &n, 1) && n > 0) {
-            pressed = 1;
-            md_view_from_panel(x[0], y[0], s_rotation, &vx, &vy);
-        }
+        float x = 0, y = 0;
+        int pressed = hal_touch_read(&x, &y);
         int level = 0;
         uint64_t now = (uint64_t)(esp_timer_get_time() / 1000);
-        switch (md_gesture_update(&g, pressed, vx, vy, now, display_brightness(), &level)) {
+        switch (md_gesture_update(&g, pressed, x, y, now, display_brightness(), &level)) {
         case MD_G_TOUCH:
-            ESP_LOGD(TAG, "down at panel (%d, %d), view (%d, %d)", x[0], y[0], vx, vy);
+            ESP_LOGD(TAG, "down at (%.2f, %.2f)", (double)x, (double)y);
             down_level = display_brightness();
             display_wake();
             break;
         case MD_G_LEVEL:
             display_set_brightness(level);
-            ESP_LOGD(TAG, "brightness %d", level);
             break;
         case MD_G_TOGGLE:
             display_toggle_backlight();
@@ -52,7 +42,7 @@ static void touch_task(void *arg)
         /* One log line per swipe that changed something. */
         if (!pressed && down_level >= 0) {
             if (display_brightness() != down_level) {
-                ESP_LOGI(TAG, "brightness %d %%", display_brightness());
+                ESP_LOGI(TAG, "brightness %d", display_brightness());
             }
             down_level = -1;
         }
@@ -61,8 +51,7 @@ static void touch_task(void *arg)
 
 void touch_start(const struct md_cfg *cfg)
 {
-    s_rotation = cfg->rotation;
-    if (board_touch_init(&s_tp) != ESP_OK) {
+    if (!hal_touch_init(cfg->rotation)) {
         ESP_LOGW(TAG, "no touch controller: no brightness gestures");
         return;
     }

@@ -28,3 +28,15 @@ void md_render(const uint8_t pixels[MD_FRAME_BYTES], uint16_t *panel, int rotati
         memcpy(panel + (size_t)py * MD_PANEL_W, row, MD_PANEL_W * sizeof row[0]);
     }
 }
+
+void md_render_view_from_panel(int px, int py, int rotation, int *vx, int *vy)
+{
+    /* rotation 0: py = vx, px = 719 - vy; rotation 180: py = 1279 - vx, px = vy. */
+    if (rotation == 180) {
+        *vx = MD_PANEL_H - 1 - py;
+        *vy = px;
+    } else {
+        *vx = py;
+        *vy = MD_PANEL_W - 1 - px;
+    }
+}

@@ -14,7 +14,6 @@
 #define MD_SSH_KNOWN_HOST_FILE "move-display.known_host"
 #define MD_SSH_USER "ableton"
 #define MD_SSH_PORT 22
-#define MD_SSH_COMMENT "move-display-tab5"
 #define MD_SSH_KEY_TYPE "ecdsa-sha2-nistp256"
 #define MD_SSH_P256_POINT 65 /* uncompressed: 0x04 || X || Y */
 #define MD_SSH_BLOB_MAX 128  /* an ecdsa-sha2-nistp256 blob is 104 bytes */
@@ -30,9 +29,9 @@ int md_b64_decode(const char *in, size_t n, uint8_t *out, size_t cap);
 /* The ssh wire blob of an ECDSA P-256 public key (RFC 5656 section 3.1). */
 size_t md_ssh_p256_blob(const uint8_t q[MD_SSH_P256_POINT], uint8_t *blob, size_t cap);
 
-/* "ecdsa-sha2-nistp256 AAAA… move-display-tab5\n". Returns the length, 0 if
- * it does not fit. */
-size_t md_ssh_pub_line(const uint8_t q[MD_SSH_P256_POINT], char *out, size_t cap);
+/* "ecdsa-sha2-nistp256 AAAA… <comment>\n" (comment: "move-display-<board>").
+ * Returns the length, 0 if it does not fit. */
+size_t md_ssh_pub_line(const uint8_t q[MD_SSH_P256_POINT], const char *comment, char *out, size_t cap);
 
 /* A host key: type and blob (only ecdsa-sha2-nistp256 is accepted). */
 struct md_hostkey {

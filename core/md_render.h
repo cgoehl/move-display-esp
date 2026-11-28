@@ -50,4 +50,8 @@ static inline int md_src_pixel(const uint8_t *px, int x, int y)
 void md_render(const uint8_t pixels[MD_FRAME_BYTES], uint16_t *panel, int rotation, uint16_t fg,
                uint16_t bg, uint16_t row[MD_PANEL_W]);
 
+/* A panel point (pixels, portrait 720x1280) to the picture as seen, for
+ * rotation 0 or 180: md_render's mapping inverted, in view pixels. */
+void md_render_view_from_panel(int px, int py, int rotation, int *vx, int *vy);
+
 #endif

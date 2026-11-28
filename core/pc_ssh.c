@@ -54,7 +54,7 @@ int main(int argc, char **argv)
     uint8_t q[MD_SSH_P256_POINT];
 
     if (argc == 3 && !strcmp(argv[1], "keygen")) {
-        if (md_sshc_keygen(pem, sizeof pem, q) || !md_ssh_pub_line(q, pub, sizeof pub)) {
+        if (md_sshc_keygen(pem, sizeof pem, q) || !md_ssh_pub_line(q, "move-display-tab5", pub, sizeof pub)) {
             fprintf(stderr, "keygen failed\n");
             return 1;
         }
@@ -73,7 +73,7 @@ int main(int argc, char **argv)
     }
     const char *dir = argv[5];
     int n = read_file(dir, MD_SSH_KEY_FILE, pem, sizeof pem);
-    if (n < 0 || md_sshc_key_point(pem, (size_t)n, q) || !md_ssh_pub_line(q, pub, sizeof pub)) {
+    if (n < 0 || md_sshc_key_point(pem, (size_t)n, q) || !md_ssh_pub_line(q, "move-display-tab5", pub, sizeof pub)) {
         fprintf(stderr, "no usable %s in %s\n", MD_SSH_KEY_FILE, dir);
         return 1;
     }

@@ -35,16 +35,16 @@ receiver starts the daemon when it wants a picture.
 ### 1. The key
 
 - On boot, if `move-display.key` is missing from the SD card's root, the
-  Tab5 generates a key pair and writes `move-display.key` (private) and
+  receiver generates a key pair and writes `move-display.key` (private) and
   `move-display.key.pub` (one `authorized_keys` line, comment
-  `move-display-tab5`).
+  `move-display-<board>`, e.g. `move-display-tab5`).
 - Type **ECDSA P-256**: ESP-IDF's mbedTLS generates and signs it (with the
   P4's ECC hardware), and every candidate ssh library supports it. Ed25519
   is not available with the mbedTLS backend of libssh2.
 - The private key is a PEM `EC PRIVATE KEY` (SEC1), which OpenSSH reads
   too (`ssh -i move-display.key ableton@move.local` tests it from a PC).
   If only the `.pub` is missing, it is written again from the key.
-- These files are written create-only (`O_EXCL`, `board_sd_write_new`):
+- These files are written create-only (`O_EXCL`, `hal_storage_write_new`):
   nothing on the card is ever replaced. The constraint in CONCEPT.md
   ("writes nothing") becomes "writes its own key files once, nothing
   else"; Launcher and other apps are not affected. If the key cannot be
@@ -170,7 +170,7 @@ stopped it.
 | repo | change |
 |---|---|
 | move-display-module | PROTOCOL.md wording (section 6), ARCHITECTURE.md; daemon: missing control = on, `--start --auto` honours `stopped`; tool: Stop/Start write/remove `stopped`, add/list/remove receiver keys; `scripts/add-receiver-key.sh`; docs |
-| move-display-tab5 | ssh client, key generation, known host, trigger and back-off, status texts, `host_key` setting; CONCEPT.md constraint and install steps |
+| move-display-esp (then -tab5) | ssh client, key generation, known host, trigger and back-off, status texts, `host_key` setting; CONCEPT.md constraint and install steps |
 
 ## The ssh library
 

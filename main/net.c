@@ -16,13 +16,13 @@
 #include "lwip/inet.h"
 #include "lwip/netdb.h"
 #include "lwip/sockets.h"
+#include "hal.h"
 #include "md_receiver.h"
 #include "md_sshstart.h"
 #include "ssh_start.h"
 
 static const char *TAG = "net";
 
-#define HELLO_NAME "move-display-tab5"
 #define RESOLVE_AGAIN_AFTER_NO_SIGNAL_MS 10000
 #define RECONNECT_DELAY_US (2 * 1000 * 1000)
 
@@ -30,6 +30,7 @@ enum wifi_state { WIFI_CONNECTING, WIFI_UP, WIFI_FAILED };
 
 static struct md_cfg s_cfg;
 static int s_ssh; /* ssh start possible (ssh_start_init) */
+static char s_hello_name[MD_HELLO_NAME_MAX + 1]; /* "move-display-<board>" */
 static volatile int s_wifi_state = WIFI_CONNECTING;
 static volatile int s_wifi_reason; /* last disconnect reason */
 static esp_timer_handle_t s_reconnect;
@@ -274,7 +275,7 @@ static void mirror_task(void *arg)
         /* 3. Mirror until the link drops or the Move should be looked up again. */
         while (s_wifi_state == WIFI_UP) {
             uint8_t hello[MD_HELLO_MAX_LEN];
-            size_t hn = md_receiver_poll_hello(&s_rx, now_ms(), HELLO_NAME, hello);
+            size_t hn = md_receiver_poll_hello(&s_rx, now_ms(), s_hello_name, hello);
             if (hn) {
                 sendto(sock, hello, hn, 0, (struct sockaddr *)&dest, sizeof dest);
             }
@@ -337,6 +338,7 @@ void net_start(const struct md_cfg *cfg, int ssh)
 {
     s_cfg = *cfg;
     s_ssh = ssh;
+    snprintf(s_hello_name, sizeof s_hello_name, "move-display-%s", hal_board_name());
     esp_err_t err = wifi_start();
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "wifi: %s", esp_err_to_name(err));

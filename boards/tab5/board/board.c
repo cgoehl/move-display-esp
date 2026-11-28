@@ -3,7 +3,7 @@
  * M5Stack BSP's (M5Tab5-UserDemo, components/m5stack_tab5); the SD card's
  * SPI pins are Launcher's (boards/m5stack-tab5). See docs/CONCEPT.md.
  */
-#include "board.h"
+#include "tab5.h"
 
 #include <errno.h>
 #include <fcntl.h>

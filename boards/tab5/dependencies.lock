@@ -131,6 +131,6 @@ direct_dependencies:
 - espressif/esp_serial_slave_link
 - espressif/esp_wifi_remote
 - idf
-manifest_hash: 152dfaa5b81a13afd697bdc8d233630cbc6b913f5a7a4a1ebb42a0561de67a28
+manifest_hash: ba7bb5e0680b440739213089b0c0d0fa39889a726de6fa65b32474ee7f318810
 target: esp32p4
 version: 2.0.0

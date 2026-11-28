@@ -14,7 +14,7 @@ endif
 BUILD ?= build
 MODULE ?= ../../move-display-module
 
-SRC = md_cfg.c md_gesture.c md_receiver.c md_render.c md_ssh.c md_sshstart.c md_text.c
+SRC = md_cfg.c md_gesture.c md_light.c md_receiver.c md_render.c md_ssh.c md_sshstart.c md_text.c
 HDR = $(wildcard *.h)
 
 all: $(BUILD)/test_core $(BUILD)/pc_client

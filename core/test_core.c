@@ -6,6 +6,7 @@
 
 #include "md_cfg.h"
 #include "md_gesture.h"
+#include "md_light.h"
 #include "md_receiver.h"
 #include "md_render.h"
 #include "md_ssh.h"
@@ -332,9 +333,9 @@ static void test_ssh_formats(void)
     CHECK(md_b64_decode("Zm9vYmFy", 8, buf, 5) == -1);
 
     /* Our public key line is byte for byte what ssh-keygen writes. */
-    size_t n = md_ssh_pub_line(test_q, out, sizeof out);
+    size_t n = md_ssh_pub_line(test_q, "move-display-tab5", out, sizeof out);
     CHECK(n == strlen(out) && !strcmp(out, "ecdsa-sha2-nistp256 " TEST_B64 " move-display-tab5\n"));
-    CHECK(md_ssh_pub_line(test_q, out, 100) == 0);
+    CHECK(md_ssh_pub_line(test_q, "move-display-tab5", out, 100) == 0);
 
     /* Host keys: ssh-keyscan output, the bare form, comments, junk. */
     struct md_hostkey a, b;
@@ -457,7 +458,7 @@ static void test_touch_mapping(void)
                     }
                     found++;
                     int vx, vy;
-                    md_view_from_panel(x, y, rot, &vx, &vy);
+                    md_render_view_from_panel(x, y, rot, &vx, &vy);
                     int top = (MD_VIEW_H - MD_SRC_H * MD_SCALE) / 2;
                     ok &= vx / MD_SCALE == sx && (vy - top) / MD_SCALE == sy && vy >= top;
                 }
@@ -473,75 +474,85 @@ static void test_gesture(void)
     int level = 0;
     md_gesture_init(&g);
 
-    /* Swipe up by 270 px from 50 %: 100 %; then down past the bottom: 5 %. */
-    CHECK(md_gesture_update(&g, 1, 600, 500, 0, 50, &level) == MD_G_TOUCH);
-    CHECK(md_gesture_update(&g, 1, 600, 490, 10, 50, &level) == MD_G_NONE); /* within the slop */
-    CHECK(md_gesture_update(&g, 1, 605, 470, 20, 50, &level) == MD_G_NONE); /* recognised, starts here */
-    CHECK(md_gesture_update(&g, 1, 605, 362, 40, 50, &level) == MD_G_LEVEL && level == 70);
-    CHECK(md_gesture_update(&g, 1, 605, 200, 60, 50, &level) == MD_G_LEVEL && level == 100);
-    CHECK(md_gesture_update(&g, 1, 605, 100, 70, 50, &level) == MD_G_NONE); /* still 100: no event */
-    CHECK(md_gesture_update(&g, 1, 605, 600, 80, 50, &level) == MD_G_LEVEL && level == 26);
+    /* Normalised: y up. Swipe up by 0.75 (half the full scale) from 50:
+     * 100; then down to 26. */
+    CHECK(md_gesture_update(&g, 1, 0.0f, -0.2f, 0, 50, &level) == MD_G_TOUCH);
+    CHECK(md_gesture_update(&g, 1, 0.0f, -0.17f, 10, 50, &level) == MD_G_NONE); /* within the slop */
+    CHECK(md_gesture_update(&g, 1, 0.01f, -0.1f, 20, 50, &level) == MD_G_NONE); /* recognised, starts here */
+    CHECK(md_gesture_update(&g, 1, 0.01f, 0.2f, 40, 50, &level) == MD_G_LEVEL && level == 70);
+    CHECK(md_gesture_update(&g, 1, 0.01f, 0.65f, 60, 50, &level) == MD_G_LEVEL && level == 100);
+    CHECK(md_gesture_update(&g, 1, 0.01f, 0.9f, 70, 50, &level) == MD_G_NONE); /* still 100: no event */
+    CHECK(md_gesture_update(&g, 1, 0.01f, -0.46f, 80, 50, &level) == MD_G_LEVEL && level == 26);
     CHECK(md_gesture_update(&g, 0, 0, 0, 90, 50, &level) == MD_G_NONE); /* a swipe is no tap */
 
     md_gesture_init(&g);
-    md_gesture_update(&g, 1, 600, 100, 0, 20, &level);
-    md_gesture_update(&g, 1, 600, 130, 10, 20, &level);
-    CHECK(md_gesture_update(&g, 1, 600, 700, 20, 20, &level) == MD_G_LEVEL && level == MD_G_MIN_LEVEL);
-
-    /* Light: exponential in the level (the same ratio per step), the
-     * backlight down to 0.5 %, the colours below that. */
-    int bl, cp;
-    md_light_split(100, &bl, &cp);
-    CHECK(bl == 10000 && cp == 1000);
-    md_light_split(1, &bl, &cp);
-    CHECK(bl == MD_LIGHT_BACKLIGHT_MIN && cp == 250);
-    md_light_split(0, &bl, &cp);
-    CHECK(bl == 0);
-    double prev = 0;
-    int ratios_ok = 1, colour_only_low = 1;
-    for (int l = 1; l <= 100; l++) {
-        md_light_split(l, &bl, &cp);
-        double light = bl / 1e4 * cp / 1e3;
-        if (l > 1) {
-            double r = light / prev; /* about 7 % per step, give or take rounding */
-            ratios_ok &= r > 1.04 && r < 1.10;
-        }
-        colour_only_low &= cp == 1000 || bl == MD_LIGHT_BACKLIGHT_MIN;
-        prev = light;
-    }
-    CHECK(ratios_ok && colour_only_low);
-    /* The upper half is a real change, not 80 % vs 100 %: level 50 is
-     * under 5 % of full. */
-    md_light_split(50, &bl, &cp);
-    CHECK(bl < 500 && cp == 1000);
-    CHECK(md_rgb_scale(0xffffff, 1000) == 0xffffff && md_rgb_scale(0xffffff, 0) == 0);
-    CHECK(md_rgb_scale(0xff8000, 500) == 0x804000);
-    CHECK(md_rgb_scale(0x102030, 80) == 0x010304); /* 1.28, 2.56, 3.84 rounded */
+    md_gesture_update(&g, 1, 0.0f, 0.8f, 0, 20, &level);
+    md_gesture_update(&g, 1, 0.0f, 0.7f, 10, 20, &level);
+    CHECK(md_gesture_update(&g, 1, 0.0f, -0.9f, 20, 20, &level) == MD_G_LEVEL && level == MD_G_MIN_LEVEL);
 
     /* Sideways: nothing. */
     md_gesture_init(&g);
-    md_gesture_update(&g, 1, 100, 300, 0, 50, &level);
-    CHECK(md_gesture_update(&g, 1, 200, 310, 10, 50, &level) == MD_G_NONE);
-    CHECK(md_gesture_update(&g, 1, 900, 100, 20, 50, &level) == MD_G_NONE);
+    md_gesture_update(&g, 1, -0.8f, 0.0f, 0, 50, &level);
+    CHECK(md_gesture_update(&g, 1, -0.6f, 0.02f, 10, 50, &level) == MD_G_NONE);
+    CHECK(md_gesture_update(&g, 1, 0.5f, 0.6f, 20, 50, &level) == MD_G_NONE);
     md_gesture_update(&g, 0, 0, 0, 30, 50, &level);
 
     /* Double tap toggles; a single tap does nothing; a slow pair does not count. */
     md_gesture_init(&g);
-    CHECK(md_gesture_update(&g, 1, 400, 300, 1000, 50, &level) == MD_G_TOUCH);
+    CHECK(md_gesture_update(&g, 1, 0.1f, 0.1f, 1000, 50, &level) == MD_G_TOUCH);
     CHECK(md_gesture_update(&g, 0, 0, 0, 1080, 50, &level) == MD_G_NONE);
-    CHECK(md_gesture_update(&g, 1, 405, 302, 1250, 50, &level) == MD_G_TOUCH);
+    CHECK(md_gesture_update(&g, 1, 0.11f, 0.1f, 1250, 50, &level) == MD_G_TOUCH);
     CHECK(md_gesture_update(&g, 0, 0, 0, 1320, 50, &level) == MD_G_TOGGLE);
-    CHECK(md_gesture_update(&g, 1, 400, 300, 2000, 50, &level) == MD_G_TOUCH);
+    CHECK(md_gesture_update(&g, 1, 0.1f, 0.1f, 2000, 50, &level) == MD_G_TOUCH);
     md_gesture_update(&g, 0, 0, 0, 2050, 50, &level);
-    CHECK(md_gesture_update(&g, 1, 400, 300, 2600, 50, &level) == MD_G_TOUCH); /* 550 ms later */
+    CHECK(md_gesture_update(&g, 1, 0.1f, 0.1f, 2600, 50, &level) == MD_G_TOUCH); /* 550 ms later */
     CHECK(md_gesture_update(&g, 0, 0, 0, 2650, 50, &level) == MD_G_NONE);
     CHECK(md_gesture_update(&g, 0, 0, 0, 3100, 50, &level) == MD_G_NONE);
     /* A long press is no tap. */
     md_gesture_init(&g);
-    md_gesture_update(&g, 1, 400, 300, 0, 50, &level);
+    md_gesture_update(&g, 1, 0.1f, 0.1f, 0, 50, &level);
     md_gesture_update(&g, 0, 0, 0, 50, 50, &level);
-    md_gesture_update(&g, 1, 400, 300, 100, 50, &level);
+    md_gesture_update(&g, 1, 0.1f, 0.1f, 100, 50, &level);
     CHECK(md_gesture_update(&g, 0, 0, 0, 500, 50, &level) == MD_G_NONE);
+}
+
+static void test_light(void)
+{
+    /* Exponential in the level: the same ratio per step. */
+    CHECK(md_light_from_level(0) == 0.0f && md_light_from_level(100) == 1.0f);
+    CHECK(md_light_from_level(1) > 0.00124f && md_light_from_level(1) < 0.00126f);
+    int ratios_ok = 1;
+    for (int l = 2; l <= 100; l++) {
+        float r = md_light_from_level(l) / md_light_from_level(l - 1);
+        ratios_ok &= r > 1.06f && r < 1.08f;
+    }
+    CHECK(ratios_ok);
+    CHECK(md_light_from_level(50) < 0.05f); /* the upper half is a real change */
+
+    /* A board's split, with the Tab5's backlight floor (0.5 %). */
+    int bl, cp;
+    md_light_split(1.0f, 50, &bl, &cp);
+    CHECK(bl == 10000 && cp == 1000);
+    md_light_split(0.0f, 50, &bl, &cp);
+    CHECK(bl == 0);
+    md_light_split(0.02f, 50, &bl, &cp);
+    CHECK(bl == 200 && cp == 1000);
+    md_light_split(md_light_from_level(1), 50, &bl, &cp);
+    CHECK(bl == 50 && cp == 250);
+    /* Backlight x colour is the light, everywhere (to rounding). */
+    int product_ok = 1;
+    for (int l = 1; l <= 100; l++) {
+        float want = md_light_from_level(l);
+        md_light_split(want, 50, &bl, &cp);
+        float got = bl / 1e4f * cp / 1e3f;
+        product_ok &= got > want * 0.97f && got < want * 1.03f;
+        product_ok &= cp == 1000 || bl == 50;
+    }
+    CHECK(product_ok);
+
+    CHECK(md_rgb_scale(0xffffff, 1000) == 0xffffff && md_rgb_scale(0xffffff, 0) == 0);
+    CHECK(md_rgb_scale(0xff8000, 500) == 0x804000);
+    CHECK(md_rgb_scale(0x102030, 80) == 0x010304); /* 1.28, 2.56, 3.84 rounded */
 }
 
 int main(int argc, char **argv)
@@ -557,6 +568,7 @@ int main(int argc, char **argv)
     test_sshstart();
     test_touch_mapping();
     test_gesture();
+    test_light();
     printf("%d checks, %d failed\n", checks, failures);
     return failures ? 1 : 0;
 }

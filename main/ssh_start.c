@@ -3,7 +3,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "board.h"
+#include "hal.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -24,19 +24,22 @@ static TaskHandle_t s_task;
 static QueueHandle_t s_results;
 static volatile uint32_t s_ip;
 
+static char s_comment[48]; /* "move-display-<board>" */
+
 /* Our key: read it, or make one on first boot. Returns 1 if usable. */
 static int load_key(void)
 {
+    snprintf(s_comment, sizeof s_comment, "move-display-%s", hal_board_name());
     uint8_t q[MD_SSH_P256_POINT];
-    int n = board_sd_read(MD_SSH_KEY_FILE, s_pem, sizeof s_pem - 1);
+    int n = hal_storage_read(MD_SSH_KEY_FILE, s_pem, sizeof s_pem - 1);
     if (n == -2) {
         ESP_LOGI(TAG, "no %s: creating a key pair", MD_SSH_KEY_FILE);
-        if (md_sshc_keygen(s_pem, sizeof s_pem, q) != 0 || !md_ssh_pub_line(q, s_pub, sizeof s_pub)) {
+        if (md_sshc_keygen(s_pem, sizeof s_pem, q) != 0 || !md_ssh_pub_line(q, s_comment, s_pub, sizeof s_pub)) {
             ESP_LOGE(TAG, "key generation failed");
             return 0;
         }
         /* Private key first: a .pub without its key would be useless. */
-        int w = board_sd_write_new(MD_SSH_KEY_FILE, s_pem, strlen(s_pem));
+        int w = hal_storage_write_new(MD_SSH_KEY_FILE, s_pem, strlen(s_pem));
         if (w != 0) {
             ESP_LOGE(TAG, "cannot write %s (%d): no ssh start", MD_SSH_KEY_FILE, w);
             return 0;
@@ -47,13 +50,13 @@ static int load_key(void)
         return 0;
     } else {
         s_pem[n] = '\0';
-        if (md_sshc_key_point(s_pem, (size_t)n, q) != 0 || !md_ssh_pub_line(q, s_pub, sizeof s_pub)) {
+        if (md_sshc_key_point(s_pem, (size_t)n, q) != 0 || !md_ssh_pub_line(q, s_comment, s_pub, sizeof s_pub)) {
             ESP_LOGW(TAG, "%s is not an ECDSA P-256 PEM key: no ssh start", MD_SSH_KEY_FILE);
             return 0;
         }
     }
     /* The .pub, if it is not there (first boot, or deleted). */
-    int w = board_sd_write_new(MD_SSH_PUB_FILE, s_pub, strlen(s_pub));
+    int w = hal_storage_write_new(MD_SSH_PUB_FILE, s_pub, strlen(s_pub));
     if (w == 0) {
         ESP_LOGI(TAG, "wrote %s: add it to the Move (README)", MD_SSH_PUB_FILE);
     } else if (w != -2) {
@@ -71,7 +74,7 @@ static int load_host_key(const struct md_cfg *cfg)
         return 1;
     }
     char text[MD_SSH_LINE_MAX];
-    int n = board_sd_read(MD_SSH_KNOWN_HOST_FILE, text, sizeof text);
+    int n = hal_storage_read(MD_SSH_KNOWN_HOST_FILE, text, sizeof text);
     if (n == -2) {
         ESP_LOGI(TAG, "no %s yet: trusting the Move's key on first login", MD_SSH_KNOWN_HOST_FILE);
         return 1;
@@ -109,7 +112,7 @@ static void ssh_task(void *arg)
             char line[MD_SSH_LINE_MAX];
             s_expect = seen;
             if (md_hostkey_format(&seen, line, sizeof line)) {
-                int w = board_sd_write_new(MD_SSH_KNOWN_HOST_FILE, line, strlen(line));
+                int w = hal_storage_write_new(MD_SSH_KNOWN_HOST_FILE, line, strlen(line));
                 ESP_LOGI(TAG, "Move host key %s: %.*s", w == 0 ? "stored" : "not stored", (int)strcspn(line, "\n"),
                          line);
             }

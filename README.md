@@ -1,6 +1,13 @@
-# move-display-tab5
+# move-display-esp
 
-Shows the Ableton Move's screen on an M5Stack Tab5, full screen, over Wi-Fi.
+Shows the Ableton Move's screen on an ESP32 board with a screen, over
+Wi-Fi. ESP-IDF firmware; everything board-specific (panel, backlight,
+touch, storage) is behind a small HAL, so a new board is one directory in
+`boards/`.
+
+| board | | image |
+|---|---|---|
+| [M5Stack Tab5](https://docs.m5stack.com/en/core/Tab5) (ESP32-P4, 5" 1280×720) | full screen, touch | `move-display-tab5.bin` |
 
 The `move-display-d` daemon on the Move streams the screen; this firmware
 draws it. The daemon comes with the Move Display Schwung tool from
@@ -11,6 +18,8 @@ rationale ([docs/ARCHITECTURE.md](https://github.com/cgoehl/move-display-module/
 See [docs/CONCEPT.md](docs/CONCEPT.md) for the design.
 
 ## Install
+
+The Tab5, as the board there is (other boards: their `boards/<board>/README.md`):
 
 1. Get `move-display-tab5.bin` (from a release, or build it, below).
 2. Copy it to the Tab5's SD card and install it with
@@ -74,19 +83,44 @@ never replacing a file.
 ## Build
 
 ```sh
-scripts/build.sh           # ESP-IDF v5.4.1 in a container (podman or docker)
+scripts/build.sh tab5      # ESP-IDF v5.4.1 in a container (podman or docker)
 make -C core test          # the hardware-free logic, on the PC
 make -C core interop       # against the real daemon (needs ../move-display-module)
 make -C core ssh-interop   # the ssh start against a local sshd and the daemon
 ```
 
-`scripts/build.sh` writes `dist/move-display-tab5.bin`. With a local ESP-IDF
-v5.4.1, `idf.py build` works too. `idf.py flash` replaces Launcher (it writes
-our own bootloader and partition table); use it only on a Tab5 that does not
-need Launcher.
+`scripts/build.sh BOARD` builds in `build/BOARD` with that board's
+sdkconfig and lock file and writes `dist/move-display-BOARD.bin`. Extra
+arguments go to `idf.py` (`scripts/build.sh tab5 menuconfig`).
+
+`idf.py flash` replaces Launcher (it writes our own bootloader and
+partition table). To update an app Launcher installed, write only its
+partition: find it in the partition table (`esptool read-flash 0x8000
+0xc00 pt.bin`; Launcher names it after the app), check the image fits,
+and `esptool write-flash <offset> dist/move-display-tab5.bin`.
+
+### Layout and a new board
+
+```
+core/                hardware-free, plain C, tested on the PC (also an IDF component)
+components/md_hal/   hal.h: the board interface
+components/libssh2/  vendored libssh2 1.11.1
+main/                the app, the same for every board
+boards/<board>/
+  board/             component "board": implements hal.h
+  sdkconfig.defaults the chip, memory, Wi-Fi settings
+  partitions.csv     for idf.py flash (Launcher uses its own)
+  dependencies.lock  that board's pinned components
+```
+
+A new board: copy `boards/tab5`, implement `hal.h` (display: draw a 128×64
+frame in two colours, set the light 0..1; touch: -1..1 in each direction;
+storage: read, create-only write), set its chip in `sdkconfig.defaults`,
+then `scripts/build.sh <board>`. CI builds every directory in `boards/`.
+See [docs/CONCEPT.md](docs/CONCEPT.md#boards-and-the-hal).
 
 ## Status
 
-Runs on a Tab5 (ILI9881C variant) with a Move, including the ssh start.
+Tab5: runs (ILI9881C variant) with a Move, including the ssh start.
 Touch adjusts the backlight only; it does not control the Move (see the
 concept for why). The ST7123 variant's panel and touch paths are untested.

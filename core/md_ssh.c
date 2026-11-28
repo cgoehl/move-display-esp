@@ -84,7 +84,7 @@ size_t md_ssh_p256_blob(const uint8_t q[MD_SSH_P256_POINT], uint8_t *blob, size_
     return n;
 }
 
-size_t md_ssh_pub_line(const uint8_t q[MD_SSH_P256_POINT], char *out, size_t cap)
+size_t md_ssh_pub_line(const uint8_t q[MD_SSH_P256_POINT], const char *comment, char *out, size_t cap)
 {
     uint8_t blob[MD_SSH_BLOB_MAX];
     char b64[MD_SSH_LINE_MAX];
@@ -92,13 +92,15 @@ size_t md_ssh_pub_line(const uint8_t q[MD_SSH_P256_POINT], char *out, size_t cap
     if (!bl || !md_b64_encode(blob, bl, b64, sizeof b64)) {
         return 0;
     }
-    size_t need = strlen(MD_SSH_KEY_TYPE) + 1 + strlen(b64) + 1 + strlen(MD_SSH_COMMENT) + 1;
+    size_t need = strlen(MD_SSH_KEY_TYPE) + 1 + strlen(b64) + 1 + strlen(comment) + 1;
     if (need + 1 > cap) {
         return 0;
     }
     strcpy(out, MD_SSH_KEY_TYPE " ");
     strcat(out, b64);
-    strcat(out, " " MD_SSH_COMMENT "\n");
+    strcat(out, " ");
+    strcat(out, comment);
+    strcat(out, "\n");
     return need;
 }
 
