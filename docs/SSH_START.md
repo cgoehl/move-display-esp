@@ -156,8 +156,7 @@ stopped it.
 
 | repo | change |
 |---|---|
-| move-display | PROTOCOL.md wording (section 6); ARCHITECTURE.md already says so |
-| move-display-module | daemon: missing control = on, `--start --auto` honours `stopped`; tool: Stop/Start write/remove `stopped`, add/list/remove receiver keys; `scripts/add-receiver-key.sh`; docs |
+| move-display-module | PROTOCOL.md wording (section 6), ARCHITECTURE.md; daemon: missing control = on, `--start --auto` honours `stopped`; tool: Stop/Start write/remove `stopped`, add/list/remove receiver keys; `scripts/add-receiver-key.sh`; docs |
 | move-display-tab5 | ssh client, key generation, known host, trigger and back-off, status texts, `host_key` setting; CONCEPT.md constraint and install steps |
 
 ## The ssh library
@@ -181,8 +180,6 @@ key removed, no server.
 
 ## Open
 
-- The ESP32-C3/C6 OLED firmware (Rust `no_std`) has no realistic ssh client;
-  it keeps relying on the tool or on a Tab5 having started the daemon.
 - Under stock Move (no shim, no standalone that publishes) the daemon starts
   but has no picture; the Tab5 shows "no signal", as today.
 - Under Schwung with Mirror Display off, a daemon started over ssh has no

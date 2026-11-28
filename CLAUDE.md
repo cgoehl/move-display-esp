@@ -1,14 +1,15 @@
 # CLAUDE.md
 
 Firmware for the M5Stack Tab5 (ESP32-P4) that shows the Ableton Move's
-screen, received from the move-display daemon over Wi-Fi.
+screen, received from the move-display-d daemon over Wi-Fi.
 
 - `docs/CONCEPT.md`: the design and the hardware facts. Read it first.
-- The protocol contract is move-display's `docs/PROTOCOL.md`
-  (`../move-display`, upstream `cgoehl/move-display`). Change it there first.
-  `core/protocol.h` is a verbatim copy of the daemon's `daemon/protocol.h`
-  in `../move-display-module` (upstream `cgoehl/move-display-module`);
-  `make -C core check-protocol` diffs them.
+- The protocol contract is move-display-module's `docs/PROTOCOL.md`
+  (`../move-display-module`, upstream `cgoehl/move-display-module`). Change
+  it there first. Its `docs/ARCHITECTURE.md` says why Wi-Fi, UDP and whole
+  frames; do not reopen USB-A MIDI or draw-command interception without new
+  facts. `core/protocol.h` is a verbatim copy of the daemon's
+  `daemon/protocol.h` there; `make -C core check-protocol` diffs them.
 
 ## Hard rules
 

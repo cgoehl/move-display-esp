@@ -1,8 +1,7 @@
 /*
  * Status screens, drawn into a 128x64 page-layout frame like the Move's own
- * screen, so they go through md_render like any frame. Same layout as the
- * C3/C6 firmware's fb::draw_status: up to 5 centred lines, 6x10 font,
- * 12 px apart, 21 characters per line.
+ * screen, so they go through md_render like any frame. Layout: up to 5
+ * centred lines, 6x10 font, 12 px apart, 21 characters per line.
  */
 #ifndef MD_TEXT_H
 #define MD_TEXT_H

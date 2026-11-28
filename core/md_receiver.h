@@ -1,8 +1,8 @@
 /*
- * Client rules of move-display's docs/PROTOCOL.md: HELLO pacing, frame
+ * Client rules of move-display-module's docs/PROTOCOL.md: HELLO pacing, frame
  * acceptance by session/seq, refresh skipping and the "no signal" state.
- * A port of md-core's receiver.rs (the C3/C6 firmware). Time is passed in
- * as milliseconds so the logic is testable without a clock.
+ * Time is passed in as milliseconds so the logic is testable without a
+ * clock.
  */
 #ifndef MD_RECEIVER_H
 #define MD_RECEIVER_H

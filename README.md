@@ -2,11 +2,11 @@
 
 Shows the Ableton Move's screen on an M5Stack Tab5, full screen, over Wi-Fi.
 
-It is a receiver for [move-display](https://github.com/cgoehl/move-display):
-the `move-display-d` daemon on the Move streams the screen; this firmware
+The `move-display-d` daemon on the Move streams the screen; this firmware
 draws it. The daemon comes with the Move Display Schwung tool from
-[move-display-module](https://github.com/cgoehl/move-display-module). It can run next to
-the ESP32-C3/C6 OLED receiver.
+[move-display-module](https://github.com/cgoehl/move-display-module), which also holds the wire protocol
+([docs/PROTOCOL.md](https://github.com/cgoehl/move-display-module/blob/main/docs/PROTOCOL.md)) and the design
+rationale ([docs/ARCHITECTURE.md](https://github.com/cgoehl/move-display-module/blob/main/docs/ARCHITECTURE.md)).
 
 See [docs/CONCEPT.md](docs/CONCEPT.md) for the design.
 

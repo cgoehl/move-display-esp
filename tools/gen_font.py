@@ -3,8 +3,8 @@
 
 Usage: tools/gen_font.py path/to/6x10.bdf > core/font6x10.h
 
-The same font as the C3/C6 firmware's embedded-graphics FONT_6X10, which is
-built from this BDF. Only ASCII 32..126.
+The X11 misc-fixed 6x10 (embedded-graphics' FONT_6X10 is built from the same
+BDF). Only ASCII 32..126.
 """
 import sys
 

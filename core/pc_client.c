@@ -1,6 +1,6 @@
 /*
  * The firmware's receiver logic on the PC, for the interop test against the
- * real move-display daemon: sends HELLOs, counts drawn frames, and writes
+ * real move-display-d daemon: sends HELLOs, counts drawn frames, and writes
  * the last one rendered to a PPM (landscape, as seen on the Tab5).
  *
  * Usage: pc_client HOST PORT SECONDS [OUT.ppm]

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Runs this repo's receiver logic (pc_client) against the real move-display
+# Runs this repo's receiver logic (pc_client) against the real move-display-d
 # daemon, built from ../move-display-module into our own build directory.
 # Usage: interop.sh PC_CLIENT DAEMON_SRC_DIR BUILD_DIR
 set -eu

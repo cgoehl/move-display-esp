@@ -1,15 +1,16 @@
-# Concept: move-display on the M5Stack Tab5
+# Concept: the Move's screen on the M5Stack Tab5
 
-The Tab5 is a second receiver for the
-[move-display](https://github.com/cgoehl/move-display) daemon
-(from [move-display-module](https://github.com/cgoehl/move-display-module)), next to the
-ESP32-C3/C6 with its small OLED. It shows the Move's 128×64 screen full
+The Tab5 is the receiver for the `move-display-d` daemon from
+[move-display-module](https://github.com/cgoehl/move-display-module). It shows the Move's 128×64 screen full
 screen on the Tab5's 5" 1280×720 panel.
 
-The wire protocol is defined in move-display's `docs/PROTOCOL.md` (v1). This
-repo implements the client rules from it and changes nothing on the Move.
-The daemon already serves up to 4 clients, so the Tab5 and the OLED can
-mirror at the same time.
+The wire protocol is defined in move-display-module's
+[`docs/PROTOCOL.md`](https://github.com/cgoehl/move-display-module/blob/main/docs/PROTOCOL.md) (v1); why it is
+Wi-Fi, UDP and whole frames is its
+[`docs/ARCHITECTURE.md`](https://github.com/cgoehl/move-display-module/blob/main/docs/ARCHITECTURE.md). This repo
+implements the client rules and the ssh start; Move-side changes go to
+move-display-module. The daemon serves up to 4 clients, so several Tab5s
+can mirror at the same time.
 
 ## Constraints
 
@@ -54,9 +55,9 @@ ST7123.
 
 ## Firmware
 
-**C on ESP-IDF v5.4.1.** The Rust `no_std` stack of the C3/C6 firmware has no
-driver for MIPI-DSI or the esp-hosted SDIO link; ESP-IDF has both, and M5Stack's
-own code (BSP, panel init sequences) is C. The protocol header is the
+**C on ESP-IDF v5.4.1.** ESP-IDF has drivers for MIPI-DSI and the
+esp-hosted SDIO link (the Rust `no_std` HALs do not), and M5Stack's own code
+(BSP, panel init sequences) is C. The protocol header is the
 daemon's `protocol.h`, copied unchanged.
 
 Layout:
@@ -65,7 +66,7 @@ Layout:
   (`make -C core test`):
   - `protocol.h`: copied from move-display-module `daemon/protocol.h`
   - `md_receiver`: the client rules (HELLO pacing, session/seq acceptance,
-    refresh skipping, no-signal timeout); a port of md-core's `receiver.rs`
+    refresh skipping, no-signal timeout), testable without a clock
   - `md_cfg`: the config-file parser
   - `md_render`: 128×64 page layout → rotated, scaled RGB565 panel buffer
   - `md_text`: status screens, drawn into a 128×64 frame
@@ -94,9 +95,9 @@ Layout:
 - **Colours:** foreground and background are configurable (default white on
   black).
 - **Status screens** (no SD card, bad config, Wi-Fi, finding the Move, no
-  signal) are drawn into a 128×64 frame with the same 6×10 font as the
-  C3/C6 firmware and shown through the same path, so they look like the
-  OLED's.
+  signal) are drawn into a 128×64 frame with a 6×10 font and shown
+  through the same path as the Move's frames, so they look like the Move's
+  own screen.
 
 ## Settings: `move-display.cfg` on the SD card
 
@@ -153,7 +154,8 @@ signal and comes back with the first frame. No sleep modes in v1.
 
 Touch gestures (top half: jog wheel; lower half: Back, jog press, Menu)
 would need the Move to accept input, and it cannot today without breaking a
-rule of move-display: "only **read** Schwung's shared memory".
+rule of the Move side (move-display-module): "only **read** Schwung's shared
+memory".
 
 - Schwung's injection path is the `/schwung-midi-inject` shared-memory ring;
   writing it is exactly what the rule forbids.

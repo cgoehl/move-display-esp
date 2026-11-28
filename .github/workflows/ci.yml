@@ -11,7 +11,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Unit tests (ASan/UBSan)
         run: make -C core test SAN=1
-      - name: Interop with the move-display daemon
+      - name: Interop with the move-display-d daemon
         # Skipped when move-display-module cannot be cloned (private).
         run: |
           if git clone --depth 1 https://github.com/cgoehl/move-display-module.git ../move-display-module; then
