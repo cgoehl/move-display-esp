@@ -131,6 +131,8 @@ Launcher does on the Tab5. Nothing else uses it.
   moved the Move).
 - One UDP socket, HELLO every 1000 ms with the client name
   `move-display-tab5`, frames drawn as soon as they arrive (newest wins).
+- Planned: start the daemon over ssh when it is not running, with a key
+  that can only do that. See [SSH_START.md](SSH_START.md).
 
 ## Power
 
