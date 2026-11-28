@@ -30,13 +30,28 @@ See [docs/CONCEPT.md](docs/CONCEPT.md) for the design.
    if it is not there yet.
 5. Start the app. On first boot it writes an ssh key pair to the card
    (`move-display.key`, `move-display.key.pub`).
-6. Let the Tab5 start the mirror by itself: copy `move-display.key.pub` with
-   Schwung Manager's file browser (`http://move.local:7700/files`) into
-   `/data/UserData/move-display/keys/`, then open Tools → Move Display on
-   the Move and click to add the key. From then on, switching the Tab5 on
-   starts the daemon over ssh, however the Move was booted (also straight
-   into Movy). The key can do nothing else. Stop in the tool stays stopped
-   until Start. Details: [docs/SSH_START.md](docs/SSH_START.md).
+6. Let the Tab5 start the mirror by itself: add `move-display.key.pub` (not
+   `move-display.key`, the private key) to the Move, in one of two ways:
+
+   - Copy it with Schwung Manager's file browser
+     (`http://move.local:7700/files`) into
+     `/data/UserData/move-display/keys/`, then open Tools → Move Display on
+     the Move and click to add the key.
+   - With ssh access to the Move (Schwung's installation set that up): put
+     the SD card into your PC and run
+
+     ```sh
+     curl -fsSL https://raw.githubusercontent.com/cgoehl/move-display-module/main/scripts/add-receiver-key.sh \
+         | sh -s -- /path/to/card/move-display.key.pub
+     ```
+
+     (or `scripts/add-receiver-key.sh` from a clone of
+     move-display-module).
+
+   From then on, switching the Tab5 on starts the daemon over ssh, however
+   the Move was booted (also straight into Movy). The key can do nothing
+   else. Stop in the tool stays stopped until Start. Details:
+   [docs/SSH_START.md](docs/SSH_START.md).
 
    Without the key: on the Move, Tools → Move Display, click the jog wheel
    to start.

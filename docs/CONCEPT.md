@@ -94,10 +94,24 @@ Layout:
   is then shown at the next refresh: no tearing.
 - **Colours:** foreground and background are configurable (default white on
   black).
-- **Status screens** (no SD card, bad config, Wi-Fi, finding the Move, no
-  signal) are drawn into a 128×64 frame with a 6×10 font and shown
+- **Status screens** (no SD card, bad config, Wi-Fi, name resolution, no
+  reply) are drawn into a 128×64 frame with a 6×10 font and shown
   through the same path as the Move's frames, so they look like the Move's
-  own screen.
+  own screen. They say what failed on which layer, in the usual system
+  terms, one line each:
+
+  | situation | screen |
+  |---|---|
+  | joining Wi-Fi | `Wi-Fi: connecting`, `Wi-Fi: AP not found`, `Wi-Fi: auth failed` or `Wi-Fi: reason N` (the driver's disconnect reason); the SSID |
+  | looking up the Move | `resolving` / host, then host / `name not resolved` (retried every second) |
+  | resolved, no picture | host; its address; `udp 7690: waiting` for the first 3 s, then `udp 7690: no reply`; below it the ssh start (see SSH_START.md) |
+  | daemon has nothing to send | host; address; `daemon: no source` / `Mirror Display off?` |
+  | daemon stopped | host; address; `daemon sent STOPPING` |
+
+  UDP cannot report "refused" here: lwIP does not pass ICMP port
+  unreachable to UDP sockets, so a Move without the daemon and a Move that
+  is off both read `no reply`. The ssh start's TCP connect tells them apart
+  (`connection refused` means the host is there).
 
 ## Settings: `move-display.cfg` on the SD card
 
@@ -115,7 +129,7 @@ rotation = 180          # 180 (default) or 0: which side the USB port is on
 fg = #ffffff            # pixel colour
 bg = #000000            # background colour
 brightness = 80         # backlight, 1..100 %
-dim_after = 60          # seconds of "no signal" before dimming; 0 = never
+dim_after = 60          # seconds without a picture before dimming; 0 = never
 dim_brightness = 10     # backlight while dimmed, 0..100 %
 host_key = ecdsa-sha2-nistp256 AAAA…   # optional: pin the Move's ssh host key
 ```
@@ -137,7 +151,7 @@ Launcher does on the Tab5. Nothing else uses it.
   forever.
 - The Move is found by name with lwIP's built-in mDNS lookup
   (`getaddrinfo("move.local")`), or the configured IPv4 address is used as
-  is. After 10 s of no signal a name is looked up again (DHCP may have
+  is. After 10 s without a reply a name is looked up again (DHCP may have
   moved the Move).
 - One UDP socket, HELLO every 1000 ms with the client name
   `move-display-tab5`, frames drawn as soon as they arrive (newest wins).

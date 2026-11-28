@@ -11,12 +11,14 @@
 #include <string.h>
 #include <unistd.h>
 
+#include "driver/gpio.h"
 #include "driver/i2c_master.h"
 #include "driver/ledc.h"
 #include "driver/sdspi_host.h"
 #include "driver/spi_common.h"
 #include "esp_attr.h"
 #include "esp_check.h"
+#include "esp_rom_sys.h"
 #include "esp_lcd_ili9881c.h"
 #include "esp_lcd_mipi_dsi.h"
 #include "esp_lcd_panel_io.h"
@@ -41,7 +43,6 @@ static const char *TAG = "board";
 #define I2C_SCL 32
 #define EXP1_ADDR 0x43
 #define EXP2_ADDR 0x44
-#define EXP_REG_CHIP_RESET 0x01
 #define EXP_REG_IO_DIR 0x03
 #define EXP_REG_OUT_SET 0x05
 #define EXP_REG_OUT_H_IM 0x07
@@ -71,8 +72,48 @@ static esp_err_t exp_add(uint8_t addr, i2c_master_dev_handle_t *dev)
     return i2c_master_bus_add_device(s_i2c, &cfg, dev);
 }
 
+/*
+ * Frees the bus before the driver takes it. A reset of the P4 alone (from
+ * Launcher, or the USB reset) leaves the devices on the bus running; one may
+ * still hold SDA low in the middle of a byte. Up to 9 clocks let it finish;
+ * a STOP ends the transfer.
+ */
+static void i2c_bus_recover(void)
+{
+    gpio_config_t io = {
+        .pin_bit_mask = (1ull << I2C_SDA) | (1ull << I2C_SCL),
+        .mode = GPIO_MODE_INPUT_OUTPUT_OD,
+        .pull_up_en = GPIO_PULLUP_ENABLE,
+    };
+    gpio_config(&io);
+    gpio_set_level(I2C_SCL, 1);
+    gpio_set_level(I2C_SDA, 1);
+    esp_rom_delay_us(10);
+    int sda = gpio_get_level(I2C_SDA), scl = gpio_get_level(I2C_SCL);
+    int clocks = 0;
+    while (!gpio_get_level(I2C_SDA) && clocks < 9) {
+        gpio_set_level(I2C_SCL, 0);
+        esp_rom_delay_us(5);
+        gpio_set_level(I2C_SCL, 1);
+        esp_rom_delay_us(5);
+        clocks++;
+    }
+    /* STOP: SDA rises while SCL is high. */
+    gpio_set_level(I2C_SDA, 0);
+    esp_rom_delay_us(5);
+    gpio_set_level(I2C_SCL, 1);
+    esp_rom_delay_us(5);
+    gpio_set_level(I2C_SDA, 1);
+    esp_rom_delay_us(5);
+    if (!sda || !scl) {
+        ESP_LOGW(TAG, "i2c: bus was held (SDA %d, SCL %d), %d clocks, now SDA %d SCL %d", sda, scl, clocks,
+                 gpio_get_level(I2C_SDA), gpio_get_level(I2C_SCL));
+    }
+}
+
 esp_err_t board_init(void)
 {
+    i2c_bus_recover();
     i2c_master_bus_config_t bus = {
         .clk_source = I2C_CLK_SRC_DEFAULT,
         .sda_io_num = I2C_SDA,
@@ -86,9 +127,13 @@ esp_err_t board_init(void)
     ESP_RETURN_ON_ERROR(exp_add(EXP1_ADDR, &e1), TAG, "io expander 1");
     ESP_RETURN_ON_ERROR(exp_add(EXP2_ADDR, &e2), TAG, "io expander 2");
 
+    /* No software reset (register 0x01): the expander resets while the write
+     * is still on the bus and NACKs it, and after that NACK ESP-IDF 5.4.1
+     * may wait for "bus idle" forever (a black screen at boot, seen on a
+     * Tab5). Every register used is written below instead. */
+
     /* Expander 1: P1 speaker, P2 ext 5 V, P4 LCD reset, P5 touch reset,
      * P6 camera reset. As the BSP, but the speaker amplifier stays off. */
-    exp_write(e1, EXP_REG_CHIP_RESET, 0xff);
     exp_write(e1, EXP_REG_IO_DIR, 0x7f);   /* P0..P6 outputs */
     exp_write(e1, EXP_REG_OUT_H_IM, 0x00);
     exp_write(e1, EXP_REG_PULL_SEL, 0x7f);
@@ -96,7 +141,6 @@ esp_err_t board_init(void)
     exp_write(e1, EXP_REG_OUT_SET, 0x74);  /* P2 P4 P5 P6 high (BSP: 0x76, +P1 speaker) */
 
     /* Expander 2: P0 Wi-Fi (C6) power, P3 USB 5 V, P7 charging. As the BSP. */
-    exp_write(e2, EXP_REG_CHIP_RESET, 0xff);
     exp_write(e2, EXP_REG_IO_DIR, 0xb9);
     exp_write(e2, EXP_REG_OUT_H_IM, 0x06);
     exp_write(e2, EXP_REG_PULL_SEL, 0xb9);

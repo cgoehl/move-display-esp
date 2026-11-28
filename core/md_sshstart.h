@@ -9,7 +9,6 @@
 #include <stdint.h>
 
 #define MD_SS_SILENT_MS 3000       /* HELLOs with no FRAME or STATUS back */
-#define MD_SS_WAIT_PICTURE_MS 5000 /* after a start, before saying "no picture" */
 #define MD_SS_STOPPED_RETRY_MS 60000
 
 enum md_ss_result {
@@ -17,10 +16,14 @@ enum md_ss_result {
     MD_SS_RUNNING,         /* it was already running */
     MD_SS_STOPPED,         /* Stop in the tool: it stays off */
     MD_SS_DAEMON_FAILED,   /* the daemon did not start (see its log) */
-    MD_SS_NO_ANSWER,       /* no ssh server, or the connection broke */
-    MD_SS_AUTH,            /* our key is not (yet) on the Move */
+    MD_SS_REFUSED,         /* TCP 22: connection refused (the host is there) */
+    MD_SS_TIMEOUT,         /* TCP 22 connect, or the session, timed out */
+    MD_SS_UNREACHABLE,     /* no route to host */
+    MD_SS_LOST,            /* connected, then the connection broke */
+    MD_SS_AUTH,            /* publickey denied: our key is not (yet) on the Move */
     MD_SS_HOSTKEY_CHANGED, /* not the Move we know: never connect again */
-    MD_SS_ERROR,           /* anything else */
+    MD_SS_HANDSHAKE,       /* ssh handshake failed (no common algorithm, no ECDSA host key) */
+    MD_SS_ERROR,           /* anything else; keep last */
 };
 
 struct md_sshstart {
@@ -49,8 +52,11 @@ int md_ss_poll(struct md_sshstart *s, uint64_t now_ms);
 
 void md_ss_done(struct md_sshstart *s, enum md_ss_result r, uint64_t now_ms);
 
-/* Up to 3 status lines (21 characters each) about ssh; returns how many. */
-int md_ss_text(const struct md_sshstart *s, uint64_t now_ms, const char *lines[3]);
+/* Up to 2 status lines (21 characters each) about ssh; returns how many. */
+int md_ss_text(const struct md_sshstart *s, const char *lines[2]);
+
+/* Short name of a result, for logs. */
+const char *md_ss_result_name(enum md_ss_result r);
 
 /* 1 if the result means we logged in and the forced command ran: the host
  * key seen is then the Move's (trust on first use stores it). */

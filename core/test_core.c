@@ -368,29 +368,28 @@ static void test_ssh_formats(void)
 static void test_sshstart(void)
 {
     struct md_sshstart s;
-    const char *l[3];
+    const char *l[2];
 
     md_ss_init(&s, 0, 0);
     CHECK(md_ss_poll(&s, 100000) == 0); /* no key: never */
 
     md_ss_init(&s, 1, 1000);
     md_ss_link_up(&s, 5000);
-    CHECK(md_ss_text(&s, 5000, l) == 0);
+    CHECK(md_ss_text(&s, l) == 0);
     CHECK(md_ss_poll(&s, 7999) == 0);
     CHECK(md_ss_poll(&s, 8000) == 1); /* 3 s of HELLOs without an answer */
     CHECK(s.busy && md_ss_poll(&s, 8001) == 0);
-    CHECK(md_ss_text(&s, 8001, l) == 1 && !strcmp(l[0], "ssh: starting daemon"));
+    CHECK(md_ss_text(&s, l) == 2 && !strcmp(l[0], "ssh port 22:") && !strcmp(l[1], "connecting"));
 
     /* Started, but no picture: 10 s, 30 s, then every 60 s. */
     md_ss_done(&s, MD_SS_STARTED, 9000);
-    CHECK(md_ss_text(&s, 9000, l) == 1 && !strcmp(l[0], "ssh: daemon started"));
-    CHECK(md_ss_text(&s, 14000, l) == 2 && !strcmp(l[1], "but no picture"));
+    CHECK(md_ss_text(&s, l) == 1 && !strcmp(l[0], "ssh: daemon started"));
     CHECK(md_ss_poll(&s, 18999) == 0 && md_ss_poll(&s, 19000) == 1);
-    md_ss_done(&s, MD_SS_NO_ANSWER, 20000);
-    CHECK(md_ss_text(&s, 20000, l) == 1 && !strcmp(l[0], "ssh: no answer"));
+    md_ss_done(&s, MD_SS_REFUSED, 20000);
+    CHECK(md_ss_text(&s, l) == 2 && !strcmp(l[1], "connection refused"));
     CHECK(md_ss_poll(&s, 49999) == 0 && md_ss_poll(&s, 50000) == 1);
     md_ss_done(&s, MD_SS_AUTH, 50000);
-    CHECK(md_ss_text(&s, 50000, l) == 3 && !strcmp(l[1], "add move-display.key"));
+    CHECK(md_ss_text(&s, l) == 2 && !strcmp(l[0], "ssh: publickey denied"));
     CHECK(md_ss_poll(&s, 109999) == 0 && md_ss_poll(&s, 110000) == 1);
     md_ss_done(&s, MD_SS_AUTH, 110000);
     CHECK(md_ss_poll(&s, 169999) == 0 && md_ss_poll(&s, 170000) == 1);
@@ -398,17 +397,17 @@ static void test_sshstart(void)
 
     /* A frame (or NO_SOURCE, or STOPPING) clears it all. */
     md_ss_heard(&s, 171000);
-    CHECK(md_ss_text(&s, 171000, l) == 0 && s.fails == 0);
+    CHECK(md_ss_text(&s, l) == 0 && s.fails == 0);
     CHECK(md_ss_poll(&s, 173999) == 0 && md_ss_poll(&s, 174000) == 1);
 
     /* Stopped in the tool: every 60 s, and it says so. */
     md_ss_done(&s, MD_SS_STOPPED, 175000);
-    CHECK(md_ss_text(&s, 200000, l) == 2 && !strcmp(l[0], "stopped on the Move"));
+    CHECK(md_ss_text(&s, l) == 2 && !strcmp(l[0], "ssh: daemon stopped"));
     CHECK(md_ss_poll(&s, 234999) == 0 && md_ss_poll(&s, 235000) == 1);
 
     /* Host key changed: never again, not even after a frame. */
     md_ss_done(&s, MD_SS_HOSTKEY_CHANGED, 236000);
-    CHECK(md_ss_text(&s, 236000, l) == 3 && !strcmp(l[0], "Move ssh key changed!"));
+    CHECK(md_ss_text(&s, l) == 2 && !strcmp(l[0], "ssh: host key changed"));
     CHECK(md_ss_poll(&s, 10000000) == 0);
     md_ss_heard(&s, 10000001);
     CHECK(md_ss_poll(&s, 20000000) == 0);
@@ -417,17 +416,16 @@ static void test_sshstart(void)
     for (int r = MD_SS_STARTED; r <= MD_SS_ERROR; r++) {
         md_ss_init(&s, 1, 0);
         md_ss_done(&s, (enum md_ss_result)r, 0);
-        for (uint64_t t = 0; t <= 6000; t += 6000) {
-            int n = md_ss_text(&s, t, l);
-            CHECK(n >= 1 && n <= 3);
-            for (int i = 0; i < n; i++) {
-                CHECK(strlen(l[i]) <= MD_TEXT_LINE_CHARS);
-            }
+        int n = md_ss_text(&s, l);
+        CHECK(n >= 1 && n <= 2);
+        for (int i = 0; i < n; i++) {
+            CHECK(strlen(l[i]) <= MD_TEXT_LINE_CHARS);
         }
+        CHECK(strcmp(md_ss_result_name((enum md_ss_result)r), "?") != 0);
     }
 
     CHECK(md_ss_logged_in(MD_SS_STOPPED) && md_ss_logged_in(MD_SS_DAEMON_FAILED));
-    CHECK(!md_ss_logged_in(MD_SS_AUTH) && !md_ss_logged_in(MD_SS_NO_ANSWER) && !md_ss_logged_in(MD_SS_ERROR));
+    CHECK(!md_ss_logged_in(MD_SS_AUTH) && !md_ss_logged_in(MD_SS_REFUSED) && !md_ss_logged_in(MD_SS_ERROR));
     CHECK(md_ss_parse_word("started\n", 0) == MD_SS_STARTED);
     CHECK(md_ss_parse_word("running", 0) == MD_SS_RUNNING);
     CHECK(md_ss_parse_word("stopped\r\n", 0) == MD_SS_STOPPED);

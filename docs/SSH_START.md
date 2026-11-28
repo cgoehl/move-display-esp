@@ -51,7 +51,7 @@ receiver starts the daemon when it wants a picture.
   written (or `move-display.key` is not a P-256 key), ssh start is off and
   the Tab5 works as before.
 - While the key is not yet accepted by the Move, the status screen says so:
-  `ssh: key not accepted` / `add move-display.key` / `.pub to the Move`.
+  `ssh: publickey denied` / `add key on the Move`.
 
 ### 2. Adding it to the Move
 
@@ -94,9 +94,8 @@ The Tab5 must not sign in to whatever answers as `move.local`.
   `move-display.known_host` on the card (a third file, written once, one
   `ecdsa-sha2-nistp256 AAAA…` line). An unreadable file turns ssh start
   off rather than learning a new key.
-- On a later mismatch it does not log in and shows `Move ssh key
-  changed!` / `delete move-display` / `.known_host on SD`, and does not try
-  again until reset. A Move firmware update that regenerates host keys
+- On a later mismatch it does not log in and shows `ssh: host key changed`
+  / `del .known_host on SD`, and does not try again until reset. A Move firmware update that regenerates host keys
   needs that one step.
 - Optional: `host_key = ecdsa-sha2-nistp256 AAAA…` in `move-display.cfg`
   pins the key up front (`ssh-keyscan -t ecdsa move.local` output can be
@@ -110,16 +109,29 @@ The Tab5 must not sign in to whatever answers as `move.local`.
 - Trigger: HELLOs sent for **3 s** with no FRAME and no STATUS back (the
   daemon is not running). A `NO_SOURCE` status means the daemon runs; no
   ssh then.
-- After a start attempt wait 5 s for frames. If none: back off 10 s, 30 s,
-  then every 60 s, with the reason on the status screen (`ssh: key not
-  accepted`, `ssh: no answer`, `ssh: daemon started,` / `but no picture`,
-  …). Any FRAME or STATUS clears the back-off.
+- After a start attempt wait for frames. If none: back off 10 s, 30 s,
+  then every 60 s, with the result on the status screen below
+  `udp 7690: no reply`. Any FRAME or STATUS clears the back-off.
+
+  | result | screen |
+  |---|---|
+  | attempt running | `ssh port 22:` / `connecting` |
+  | TCP RST (lwIP: `ECONNRESET`, Linux: `ECONNREFUSED`) | `ssh port 22:` / `connection refused` (the host is there, sshd is not) |
+  | connect or session timeout (10 s) | `ssh port 22:` / `connection timed out` |
+  | `EHOSTUNREACH`, `ENETUNREACH` | `ssh port 22:` / `no route to host` |
+  | connected, then the socket broke | `ssh: connection lost` |
+  | key exchange failed, no ECDSA host key | `ssh: handshake failed` |
+  | publickey not accepted | `ssh: publickey denied` / `add key on the Move` |
+  | host key differs | `ssh: host key changed` / `del .known_host on SD` |
+  | forced command: `started` / `running` | `ssh: daemon started` / `ssh: daemon running` |
+  | forced command: `stopped` | `ssh: daemon stopped` / `(Start in the tool)` |
+  | forced command: `failed` | `ssh: daemon failed` / `(see daemon.log)` |
+  | anything else | `ssh: error (see log)` |
 - One connection at a time, in its own task so HELLOs keep going; the
   session ends as soon as the forced command returns. Timeout 10 s.
 - `--start --auto` prints one word, which the Tab5 reads from the channel:
   `started`, `running` (exit 0), `stopped` (exit 0, see 5), `failed`
-  (exit 1, the daemon could not start: `daemon did not start` / `(see its
-  daemon.log)`).
+  (exit 1, the daemon could not start).
 
 ### 5. "Stop" in the tool must stay stopped
 
@@ -131,7 +143,7 @@ stopped it.
   it.
 - `--start --auto` (only the ssh key uses `--auto`) exits 0 without
   starting when that file exists, and prints `stopped`. The Tab5 then shows
-  `stopped on the Move` / `(Start in the tool)` and retries only every
+  `ssh: daemon stopped` / `(Start in the tool)` and retries only every
   60 s.
 - The file lives on `/data`, so a deliberate Stop survives a reboot; the
   receiver starts the daemon again only after Start in the tool.
@@ -143,7 +155,8 @@ stopped it.
 
 - Today a missing control segment means "mirror off" (`SOURCE_STALE`, and
   `NO_SOURCE` after 2 s). Under a direct Movy boot that segment never
-  exists, so the Tab5 would show "no signal" although Movy publishes frames.
+  exists, so the Tab5 would show `daemon: no source` although Movy publishes
+  frames.
 - Change: **missing control segment = on**; only an explicit 0 at offset 33
   means off. Under Schwung the segment always exists, so nothing changes
   there. Movy reads Mirror Display from `features.json` itself, so switching
@@ -181,10 +194,10 @@ key removed, no server.
 ## Open
 
 - Under stock Move (no shim, no standalone that publishes) the daemon starts
-  but has no picture; the Tab5 shows "no signal", as today.
+  but has no picture; the Tab5 shows `daemon: no source`.
 - Under Schwung with Mirror Display off, a daemon started over ssh has no
   source (only the tool's Start switches Mirror Display on); the Tab5 shows
-  `Move: no source` / `Mirror Display off?`.
+  `daemon: no source` / `Mirror Display off?`.
 
 ## To check on the hardware
 

@@ -94,12 +94,19 @@ cut -d' ' -f1,2 "$work/other_ecdsa.pub" >"$work/card/move-display.known_host"
 check "known_host that differs" hostkey_changed "$(start)"
 cp "$work/known_host.good" "$work/card/move-display.known_host"
 
+# A TCP port that accepts but never sends a banner: the session times out.
+python3 -c 'import socket,time;s=socket.socket();s.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1);s.bind(("127.0.0.1",'$((port + 1))'));s.listen();c=s.accept();time.sleep(30)' &
+mute_pid=$!
+sleep 0.3
+check "silent server: timed out" timeout "$("$pc" start 127.0.0.1 $((port + 1)) "$user" "$work/card" | cut -d' ' -f1)"
+kill $mute_pid 2>/dev/null || true
+
 d --key-remove "$(cut -d' ' -f2 "$work/card/move-display.key.pub")"
 check "key removed on the Move: not accepted" auth "$(start)"
 
 kill $sshd_pid
 wait $sshd_pid 2>/dev/null || true
-check "no sshd: no answer" no_answer "$(start)"
+check "no sshd: connection refused" refused "$(start)"
 
 [ $fail = 0 ] || { echo "--- pc_ssh"; cat "$work/pc_ssh.log"; echo "--- sshd"; tail -20 "$work/sshd.log"; }
 exit $fail

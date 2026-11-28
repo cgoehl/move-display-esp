@@ -141,11 +141,43 @@ static void set_why(char *why, size_t n, const char *what, LIBSSH2_SESSION *s)
     snprintf(why, n, "%s%s%s", what, msg && *msg ? ": " : "", msg ? msg : "");
 }
 
-static int is_link_error(int rc)
+/* A failed TCP connect, by errno. lwIP reports a refused connect (RST to
+ * our SYN) as ECONNRESET. */
+static enum md_ss_result connect_result(int e)
 {
-    return rc == LIBSSH2_ERROR_SOCKET_NONE || rc == LIBSSH2_ERROR_SOCKET_SEND ||
-           rc == LIBSSH2_ERROR_SOCKET_RECV || rc == LIBSSH2_ERROR_SOCKET_DISCONNECT ||
-           rc == LIBSSH2_ERROR_SOCKET_TIMEOUT || rc == LIBSSH2_ERROR_TIMEOUT || rc == LIBSSH2_ERROR_BANNER_RECV;
+    switch (e) {
+    case ECONNREFUSED:
+    case ECONNRESET:
+        return MD_SS_REFUSED;
+    case ETIMEDOUT:
+        return MD_SS_TIMEOUT;
+    case EHOSTUNREACH:
+    case ENETUNREACH:
+#ifdef EHOSTDOWN
+    case EHOSTDOWN:
+#endif
+        return MD_SS_UNREACHABLE;
+    default:
+        return MD_SS_ERROR;
+    }
+}
+
+/* A libssh2 error once connected: timeout, the link broke, or `other`. */
+static enum md_ss_result session_result(int rc, enum md_ss_result other)
+{
+    switch (rc) {
+    case LIBSSH2_ERROR_TIMEOUT:
+    case LIBSSH2_ERROR_SOCKET_TIMEOUT:
+        return MD_SS_TIMEOUT;
+    case LIBSSH2_ERROR_SOCKET_NONE:
+    case LIBSSH2_ERROR_SOCKET_SEND:
+    case LIBSSH2_ERROR_SOCKET_RECV:
+    case LIBSSH2_ERROR_SOCKET_DISCONNECT:
+    case LIBSSH2_ERROR_BANNER_RECV:
+        return MD_SS_LOST;
+    default:
+        return other;
+    }
 }
 
 enum md_ss_result md_sshc_start(const struct md_sshc_req *r, struct md_hostkey *seen, char *why,
@@ -169,8 +201,9 @@ enum md_ss_result md_sshc_start(const struct md_sshc_req *r, struct md_hostkey *
     }
     int sock = connect_timeout(r->ip, r->port, r->timeout_ms);
     if (sock < 0) {
-        snprintf(why, why_len, "connect: %s", strerror(errno));
-        return MD_SS_NO_ANSWER;
+        int e = errno;
+        snprintf(why, why_len, "connect: %s", strerror(e));
+        return connect_result(e);
     }
     s = libssh2_session_init();
     if (!s) {
@@ -185,7 +218,7 @@ enum md_ss_result md_sshc_start(const struct md_sshc_req *r, struct md_hostkey *
     int rc = libssh2_session_handshake(s, sock);
     if (rc) {
         set_why(why, why_len, "handshake", s);
-        res = is_link_error(rc) ? MD_SS_NO_ANSWER : MD_SS_ERROR;
+        res = session_result(rc, MD_SS_HANDSHAKE);
         goto done;
     }
 
@@ -194,6 +227,7 @@ enum md_ss_result md_sshc_start(const struct md_sshc_req *r, struct md_hostkey *
     const char *hk = libssh2_session_hostkey(s, &hl, &ht);
     if (!hk || ht != LIBSSH2_HOSTKEY_TYPE_ECDSA_256 || hl > sizeof seen->blob) {
         snprintf(why, why_len, "no ecdsa-sha2-nistp256 host key");
+        res = MD_SS_HANDSHAKE;
         goto done;
     }
     memcpy(seen->blob, hk, hl);
@@ -208,16 +242,17 @@ enum md_ss_result md_sshc_start(const struct md_sshc_req *r, struct md_hostkey *
                                                r->key_pem, strlen(r->key_pem), NULL);
     if (rc) {
         set_why(why, why_len, "auth", s);
-        res = rc == LIBSSH2_ERROR_AUTHENTICATION_FAILED || rc == LIBSSH2_ERROR_PUBLICKEY_UNVERIFIED ? MD_SS_AUTH
-              : is_link_error(rc)                                                                  ? MD_SS_NO_ANSWER
-                                                                                                   : MD_SS_ERROR;
+        res = rc == LIBSSH2_ERROR_AUTHENTICATION_FAILED || rc == LIBSSH2_ERROR_PUBLICKEY_UNVERIFIED
+                  ? MD_SS_AUTH
+                  : session_result(rc, MD_SS_ERROR);
         goto done;
     }
 
     ch = libssh2_channel_open_session(s);
     /* The Move ignores what we ask for: the key's forced command runs. */
-    if (!ch || libssh2_channel_exec(ch, "start") != 0) {
+    if (!ch || (rc = libssh2_channel_exec(ch, "start")) != 0) {
         set_why(why, why_len, "exec", s);
+        res = session_result(ch ? rc : libssh2_session_last_errno(s), MD_SS_ERROR);
         goto done;
     }
     for (;;) {
@@ -225,6 +260,7 @@ enum md_ss_result md_sshc_start(const struct md_sshc_req *r, struct md_hostkey *
         ssize_t n = libssh2_channel_read(ch, buf, sizeof buf);
         if (n < 0) {
             set_why(why, why_len, "read", s);
+            res = session_result((int)n, MD_SS_ERROR);
             goto done;
         }
         if (n == 0) {

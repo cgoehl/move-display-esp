@@ -20,9 +20,6 @@
 #include "md_ssh_client.h"
 #include "md_sshstart.h"
 
-static const char *result_name[] = {"started",  "running", "stopped",         "daemon_failed",
-                                    "no_answer", "auth",    "hostkey_changed", "error"};
-
 static int read_file(const char *dir, const char *name, char *buf, size_t cap)
 {
     char path[512];
@@ -116,6 +113,6 @@ int main(int argc, char **argv)
             write_new(dir, MD_SSH_KNOWN_HOST_FILE, line);
         }
     }
-    printf("%s (%s)\n", result_name[r], why);
+    printf("%s (%s)\n", md_ss_result_name(r), why);
     return 0;
 }

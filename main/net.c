@@ -98,17 +98,20 @@ static esp_err_t wifi_start(void)
     return ESP_OK;
 }
 
+/* The last disconnect reason, in the driver's terms. */
 static const char *wifi_problem(void)
 {
+    static char buf[24];
     switch (s_wifi_reason) {
     case WIFI_REASON_NO_AP_FOUND:
-        return "network not found";
+        return "Wi-Fi: AP not found";
     case WIFI_REASON_AUTH_FAIL:
     case WIFI_REASON_4WAY_HANDSHAKE_TIMEOUT:
     case WIFI_REASON_HANDSHAKE_TIMEOUT:
-        return "wrong password?";
+        return "Wi-Fi: auth failed";
     default:
-        return "failed, retrying";
+        snprintf(buf, sizeof buf, "Wi-Fi: reason %d", s_wifi_reason);
+        return buf;
     }
 }
 
@@ -140,6 +143,10 @@ static int resolve(const char *host, struct in_addr *out)
 static uint8_t s_datagram[MD_FRAME_LEN + 1]; /* +1: oversize datagrams fail decode */
 static struct md_receiver s_rx;
 static struct md_sshstart s_ss;
+static int s_stopping;            /* the daemon's last word was STATUS STOPPING */
+static uint64_t s_no_source_ms;   /* last STATUS NO_SOURCE */
+static char s_move_ip[16];        /* dotted, "" while unknown */
+static uint64_t s_waiting_since;  /* resolved, or last frame */
 
 static void show_lines(const char *const *lines, int n)
 {
@@ -153,11 +160,30 @@ static void show(const char *a, const char *b)
     show_lines(lines, b ? 2 : 1);
 }
 
-/* "no signal", the host, and what the ssh start is doing about it. */
+/*
+ * No picture: the host (and its address), what UDP says, and what the ssh
+ * start is doing about it. One line per layer, in the usual system terms.
+ */
 static void show_no_signal(void)
 {
-    const char *lines[5] = {"no signal", s_cfg.host};
-    int n = 2 + md_ss_text(&s_ss, now_ms(), lines + 2);
+    const char *lines[5];
+    int n = 0;
+    struct in_addr ignored;
+    lines[n++] = s_cfg.host;
+    if (!host_is_ip(s_cfg.host, &ignored)) {
+        lines[n++] = s_move_ip;
+    }
+    if (s_no_source_ms && now_ms() - s_no_source_ms < 2500) {
+        lines[n++] = "daemon: no source";
+        lines[n++] = "Mirror Display off?";
+    } else {
+        if (s_stopping) {
+            lines[n++] = "daemon sent STOPPING";
+        } else {
+            lines[n++] = now_ms() - s_waiting_since < MD_NO_SIGNAL_MS ? "udp 7690: waiting" : "udp 7690: no reply";
+        }
+        n += md_ss_text(&s_ss, lines + n);
+    }
     show_lines(lines, n);
 }
 
@@ -171,15 +197,17 @@ static int handle(size_t n)
     }
     switch (md_receiver_on_datagram(&s_rx, s_datagram, n, now_ms())) {
     case MD_EV_DRAW:
+        s_stopping = 0;
+        s_no_source_ms = 0;
+        s_waiting_since = now_ms();
         return 1;
     case MD_EV_STOPPED:
-        ESP_LOGI(TAG, "mirror: daemon stopped");
-        show("no signal", "daemon stopped");
+        ESP_LOGI(TAG, "mirror: daemon sent STOPPING");
+        s_stopping = 1;
+        s_waiting_since = now_ms();
         return 0;
     case MD_EV_NO_SOURCE:
-        if (s_rx.no_signal) {
-            show("Move: no source", "Mirror Display off?");
-        }
+        s_no_source_ms = now_ms();
         return 0;
     case MD_EV_NONE:
         return 0;
@@ -210,26 +238,35 @@ static void mirror_task(void *arg)
             vTaskDelay(pdMS_TO_TICKS(200));
         }
 
-        /* 2. Find the Move. */
+        /* 2. Find the Move. A look-up again after no signal keeps the
+         * screen as it is unless it fails. */
         struct in_addr move_ip;
         int found = 0;
+        if (!s_move_ip[0]) {
+            show("resolving", s_cfg.host);
+        }
         while (s_wifi_state == WIFI_UP) {
-            show("finding", s_cfg.host);
             if (resolve(s_cfg.host, &move_ip)) {
                 found = 1;
                 break;
             }
+            ESP_LOGI(TAG, "mirror: %s not resolved", s_cfg.host);
+            show(s_cfg.host, "name not resolved");
             vTaskDelay(pdMS_TO_TICKS(1000));
         }
         if (!found) {
             continue;
         }
         ESP_LOGI(TAG, "mirror: %s is %s", s_cfg.host, inet_ntoa(move_ip));
+        snprintf(s_move_ip, sizeof s_move_ip, "%s", inet_ntoa(move_ip));
         struct sockaddr_in dest = {.sin_family = AF_INET, .sin_port = htons(MD_PORT), .sin_addr = move_ip};
         md_receiver_restart(&s_rx);
         md_ss_link_up(&s_ss, now_ms());
         display_forget_status();
         uint64_t resolved_at = now_ms();
+        if (s_rx.no_signal) {
+            s_waiting_since = resolved_at;
+        }
         no_signal_since = no_signal_since ? no_signal_since : now_ms();
 
         /* 3. Mirror until the link drops or the Move should be looked up again. */
@@ -262,7 +299,7 @@ static void mirror_task(void *arg)
                 display_dim(0);
             }
             if (md_receiver_poll_timeout(&s_rx, now_ms())) {
-                ESP_LOGI(TAG, "mirror: no signal");
+                ESP_LOGI(TAG, "mirror: udp %d: no reply for %d ms", MD_PORT, MD_NO_SIGNAL_MS);
             }
             /* The daemon does not answer: start it over ssh (SSH_START.md). */
             enum md_ss_result ssr;
@@ -270,7 +307,7 @@ static void mirror_task(void *arg)
                 md_ss_done(&s_ss, ssr, now_ms());
             }
             if (md_ss_poll(&s_ss, now_ms())) {
-                ESP_LOGI(TAG, "mirror: no answer from the daemon, starting it over ssh");
+                ESP_LOGI(TAG, "mirror: no reply on udp %d, starting the daemon over ssh", MD_PORT);
                 ssh_start_request(move_ip.s_addr);
             }
             if (s_rx.no_signal) {

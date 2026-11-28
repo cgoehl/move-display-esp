@@ -12,7 +12,7 @@ fg = #ffffff            # pixel colour
 bg = #000000            # background colour
 
 brightness = 80         # backlight, 1..100 %
-dim_after = 60          # seconds without signal before dimming; 0 = never
+dim_after = 60          # seconds without a picture before dimming; 0 = never
 dim_brightness = 10     # backlight while dimmed, 0..100 %
 
 # The Move's ssh host key, pinned (from: ssh-keyscan -t ecdsa move.local).

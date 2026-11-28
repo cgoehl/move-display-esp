@@ -24,13 +24,6 @@ static TaskHandle_t s_task;
 static QueueHandle_t s_results;
 static volatile uint32_t s_ip;
 
-static const char *result_name(enum md_ss_result r)
-{
-    static const char *const names[] = {"started", "running", "stopped",         "daemon failed",
-                                        "no answer", "auth",  "host key changed", "error"};
-    return (unsigned)r < sizeof names / sizeof names[0] ? names[r] : "?";
-}
-
 /* Our key: read it, or make one on first boot. Returns 1 if usable. */
 static int load_key(void)
 {
@@ -109,7 +102,7 @@ static void ssh_task(void *arg)
         char why[160];
         int64_t t0 = esp_timer_get_time();
         enum md_ss_result r = md_sshc_start(&req, &seen, why, sizeof why);
-        ESP_LOGI(TAG, "%s: %s (%d ms)", result_name(r), why, (int)((esp_timer_get_time() - t0) / 1000));
+        ESP_LOGI(TAG, "%s: %s (%d ms)", md_ss_result_name(r), why, (int)((esp_timer_get_time() - t0) / 1000));
 
         /* Trust on first use, once the forced command ran. */
         if (!s_expect.len && md_ss_logged_in(r)) {
