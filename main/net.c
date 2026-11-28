@@ -17,6 +17,8 @@
 #include "lwip/netdb.h"
 #include "lwip/sockets.h"
 #include "md_receiver.h"
+#include "md_sshstart.h"
+#include "ssh_start.h"
 
 static const char *TAG = "net";
 
@@ -27,6 +29,7 @@ static const char *TAG = "net";
 enum wifi_state { WIFI_CONNECTING, WIFI_UP, WIFI_FAILED };
 
 static struct md_cfg s_cfg;
+static int s_ssh; /* ssh start possible (ssh_start_init) */
 static volatile int s_wifi_state = WIFI_CONNECTING;
 static volatile int s_wifi_reason; /* last disconnect reason */
 static esp_timer_handle_t s_reconnect;
@@ -136,17 +139,36 @@ static int resolve(const char *host, struct in_addr *out)
 
 static uint8_t s_datagram[MD_FRAME_LEN + 1]; /* +1: oversize datagrams fail decode */
 static struct md_receiver s_rx;
+static struct md_sshstart s_ss;
+
+static void show_lines(const char *const *lines, int n)
+{
+    display_status(lines, n);
+    md_receiver_panel_overwritten(&s_rx);
+}
 
 static void show(const char *a, const char *b)
 {
     const char *lines[] = {a, b};
-    display_status(lines, b ? 2 : 1);
-    md_receiver_panel_overwritten(&s_rx);
+    show_lines(lines, b ? 2 : 1);
+}
+
+/* "no signal", the host, and what the ssh start is doing about it. */
+static void show_no_signal(void)
+{
+    const char *lines[5] = {"no signal", s_cfg.host};
+    int n = 2 + md_ss_text(&s_ss, now_ms(), lines + 2);
+    show_lines(lines, n);
 }
 
 /* Handles one datagram from the Move; returns 1 if a frame is to be drawn. */
 static int handle(size_t n)
 {
+    struct md_head h;
+    /* Any FRAME or STATUS: the daemon runs (or just stopped), no ssh needed. */
+    if (md_decode_header(s_datagram, n, &h) && (h.type == MD_TYPE_FRAME || h.type == MD_TYPE_STATUS)) {
+        md_ss_heard(&s_ss, now_ms());
+    }
     switch (md_receiver_on_datagram(&s_rx, s_datagram, n, now_ms())) {
     case MD_EV_DRAW:
         return 1;
@@ -169,6 +191,7 @@ static void mirror_task(void *arg)
 {
     (void)arg;
     md_receiver_init(&s_rx, esp_random() | 1); /* never 0 */
+    md_ss_init(&s_ss, s_ssh, now_ms());
     uint64_t no_signal_since = now_ms();
 
     int sock = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
@@ -204,6 +227,7 @@ static void mirror_task(void *arg)
         ESP_LOGI(TAG, "mirror: %s is %s", s_cfg.host, inet_ntoa(move_ip));
         struct sockaddr_in dest = {.sin_family = AF_INET, .sin_port = htons(MD_PORT), .sin_addr = move_ip};
         md_receiver_restart(&s_rx);
+        md_ss_link_up(&s_ss, now_ms());
         display_forget_status();
         uint64_t resolved_at = now_ms();
         no_signal_since = no_signal_since ? no_signal_since : now_ms();
@@ -240,12 +264,21 @@ static void mirror_task(void *arg)
             if (md_receiver_poll_timeout(&s_rx, now_ms())) {
                 ESP_LOGI(TAG, "mirror: no signal");
             }
+            /* The daemon does not answer: start it over ssh (SSH_START.md). */
+            enum md_ss_result ssr;
+            if (ssh_start_take_result(&ssr)) {
+                md_ss_done(&s_ss, ssr, now_ms());
+            }
+            if (md_ss_poll(&s_ss, now_ms())) {
+                ESP_LOGI(TAG, "mirror: no answer from the daemon, starting it over ssh");
+                ssh_start_request(move_ip.s_addr);
+            }
             if (s_rx.no_signal) {
                 if (!no_signal_since) {
                     no_signal_since = now_ms();
                 }
                 uint64_t for_ms = now_ms() - no_signal_since;
-                show("no signal", s_cfg.host);
+                show_no_signal();
                 display_dim(s_cfg.dim_after_s > 0 && for_ms > (uint64_t)s_cfg.dim_after_s * 1000);
                 /* The Move's address may have changed (DHCP): look it up
                  * again, at most every 10 s. */
@@ -260,9 +293,10 @@ static void mirror_task(void *arg)
     }
 }
 
-void net_start(const struct md_cfg *cfg)
+void net_start(const struct md_cfg *cfg, int ssh)
 {
     s_cfg = *cfg;
+    s_ssh = ssh;
     esp_err_t err = wifi_start();
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "wifi: %s", esp_err_to_name(err));

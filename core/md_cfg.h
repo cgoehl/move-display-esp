@@ -8,6 +8,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "md_ssh.h"
+
 #define MD_CFG_FILE "move-display.cfg"
 #define MD_CFG_MAX_BYTES 4096
 
@@ -15,12 +17,13 @@ struct md_cfg {
     char ssid[33]; /* 802.11: at most 32 bytes */
     char pass[65]; /* WPA: 8..63 characters or 64 hex digits; empty: open */
     char host[64]; /* mDNS name or IPv4 literal */
-    int rotation;  /* 0 or 180 */
+    int rotation;  /* 0 or 180 (default) */
     uint32_t fg;   /* 0xRRGGBB */
     uint32_t bg;
     int brightness;     /* 1..100 */
     int dim_after_s;    /* 0 = never */
     int dim_brightness; /* 0..100 */
+    struct md_hostkey host_key; /* pinned Move ssh host key; len 0: trust on first use */
 };
 
 void md_cfg_defaults(struct md_cfg *c);

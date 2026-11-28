@@ -1,9 +1,9 @@
 /*
  * move-display-tab5: shows the Ableton Move's screen on the M5Stack Tab5.
  *
- * Boot: IO expanders, panel, settings from the SD card, then Wi-Fi and the
- * mirror task. Writes nothing to the flash or the SD card (docs/CONCEPT.md,
- * "Constraints").
+ * Boot: IO expanders, panel, settings and the ssh key from the SD card,
+ * then Wi-Fi and the mirror task. Writes nothing to the flash; on the SD
+ * card only its own key files, once (docs/CONCEPT.md, "Constraints").
  */
 #include <stdio.h>
 #include <string.h>
@@ -16,6 +16,7 @@
 #include "freertos/task.h"
 #include "md_cfg.h"
 #include "net.h"
+#include "ssh_start.h"
 
 static const char *TAG = "main";
 
@@ -94,7 +95,9 @@ void app_main(void)
         halt();
     }
     display_init(&s_panel, &cfg);
+    status("move-display", "reading ssh key", NULL, NULL);
+    int ssh = ssh_start_init(&cfg);
     display_forget_status();
 
-    net_start(&cfg);
+    net_start(&cfg, ssh);
 }

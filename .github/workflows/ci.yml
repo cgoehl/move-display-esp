@@ -15,7 +15,9 @@ jobs:
         # Skipped when move-display-module cannot be cloned (private).
         run: |
           if git clone --depth 1 https://github.com/cgoehl/move-display-module.git ../move-display-module; then
+            sudo apt-get install -y --no-install-recommends openssh-server
             make -C core interop
+            make -C core ssh-interop
             make -C core check-protocol
           else
             echo "::notice::move-display-module not reachable; interop skipped"

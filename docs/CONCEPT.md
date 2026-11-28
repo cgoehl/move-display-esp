@@ -22,7 +22,10 @@ mirror at the same time.
    - never writes the flash: no NVS writes (Wi-Fi config storage is
      `WIFI_STORAGE_RAM`, `nvs_flash_init` is never called), no `otadata`,
      no `esp_ota_*` calls, no coredump to flash;
-   - leaves the SD card as it was (reads one file, writes nothing).
+   - leaves the SD card as it was, except for its own ssh files: on first
+     boot it creates `move-display.key` and `move-display.key.pub`, and
+     after the first login `move-display.known_host` (create-only, each
+     once; see [SSH_START.md](SSH_START.md)).
 2. **The Wi-Fi co-processor is not reflashed.** The Tab5's ESP32-C6 runs
    M5Stack's stock esp-hosted slave (`ESP32C6-WiFi-SDIO-Interface-V1.4.1`).
    The host side pins the component versions that M5Stack's own user demo
@@ -66,8 +69,13 @@ Layout:
   - `md_cfg`: the config-file parser
   - `md_render`: 128×64 page layout → rotated, scaled RGB565 panel buffer
   - `md_text`: status screens, drawn into a 128×64 frame
+  - `md_ssh`: base64, the public key line, host key lines
+  - `md_sshstart`: when to start the daemon over ssh, back-off, status text
 - `main/`: ESP-IDF glue: board bring-up, panel, SD card, Wi-Fi, the mirror
-  task
+  task, the ssh task (`ssh_start.c`), and `md_ssh_client.c` (libssh2 and
+  mbedTLS only, also built on the PC: `make -C core ssh-interop`)
+- `components/libssh2/`: libssh2 1.11.1 with its mbedTLS backend, vendored
+  (BSD-3-Clause)
 - `main/panel/`: the two panel drivers' init sequences and the ST7123
   driver, vendored from M5Stack/Espressif (Apache-2.0)
 
@@ -102,12 +110,13 @@ spaces or a ` #`.
 ssid = "My Network"
 pass = "password"      # empty or missing: open network
 host = move.local       # mDNS name or IPv4 address of the Move
-rotation = 0            # 0 or 180 (which side the USB port is on)
+rotation = 180          # 180 (default) or 0: which side the USB port is on
 fg = #ffffff            # pixel colour
 bg = #000000            # background colour
 brightness = 80         # backlight, 1..100 %
 dim_after = 60          # seconds of "no signal" before dimming; 0 = never
 dim_brightness = 10     # backlight while dimmed, 0..100 %
+host_key = ecdsa-sha2-nistp256 AAAA…   # optional: pin the Move's ssh host key
 ```
 
 Only `ssid` is required. Unknown keys and bad values are errors, shown on the
@@ -131,8 +140,9 @@ Launcher does on the Tab5. Nothing else uses it.
   moved the Move).
 - One UDP socket, HELLO every 1000 ms with the client name
   `move-display-tab5`, frames drawn as soon as they arrive (newest wins).
-- Planned: start the daemon over ssh when it is not running, with a key
-  that can only do that. See [SSH_START.md](SSH_START.md).
+- When HELLOs get no answer for 3 s, the daemon is started over ssh with a
+  key that can only do that, then retried after 10 s, 30 s and every 60 s.
+  See [SSH_START.md](SSH_START.md).
 
 ## Power
 
@@ -170,7 +180,9 @@ maps gestures to those CCs.
      stock C6 slave.
 2. Copy it to the SD card, install it with Launcher, put
    `move-display.cfg` in the card's root.
-3. For development without Launcher, `idf.py flash` writes our own
+3. Boot once, then add `move-display.key.pub` (now on the card) to the Move
+   with the Move Display tool ([SSH_START.md](SSH_START.md), section 2).
+4. For development without Launcher, `idf.py flash` writes our own
    bootloader and partition table. **That replaces Launcher**; use it only on
    a Tab5 that does not need it.
 
@@ -183,3 +195,7 @@ maps gestures to those CCs.
   that Wi-Fi works with no NVS (`WIFI_STORAGE_RAM`, no `nvs_flash_init`).
 - That Launcher accepts and boots the image.
 - Latency end to end.
+- ssh start: handshake time on the P4, against the Move's OpenSSH 8.9;
+  that the Move's sshd accepts the key from `ableton`'s `authorized_keys`
+  with `StrictModes`; that FAT writes of the key files work on the cards in
+  use.

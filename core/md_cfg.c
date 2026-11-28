@@ -9,7 +9,7 @@ void md_cfg_defaults(struct md_cfg *c)
 {
     memset(c, 0, sizeof *c);
     strcpy(c->host, "move.local");
-    c->rotation = 0;
+    c->rotation = 180;
     c->fg = 0xffffff;
     c->bg = 0x000000;
     c->brightness = 80;
@@ -203,6 +203,10 @@ static const char *apply(struct md_cfg *c, const char *key, const char *val)
         if (!parse_int(val, 0, 100, &c->dim_brightness)) {
             return "dim_brightness 0..100";
         }
+    } else if (!strcmp(key, "host_key")) {
+        if (!md_hostkey_parse(val, strlen(val), &c->host_key)) {
+            return "host_key: ecdsa key";
+        }
     } else {
         return "unknown key";
     }
@@ -211,7 +215,7 @@ static const char *apply(struct md_cfg *c, const char *key, const char *val)
 
 int md_cfg_parse(struct md_cfg *c, const char *text, size_t len, char *err, size_t err_len)
 {
-    char line[160];
+    char line[256]; /* a host_key line is about 170 */
     int lineno = 0;
     size_t i = 0;
     set_err(err, err_len, "");

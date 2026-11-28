@@ -1,6 +1,9 @@
 # Concept: the Tab5 starts the daemon over ssh
 
-Status: **proposal**, nothing built yet.
+Status: **implemented** (Tab5 firmware, move-display-module daemon and
+tool), tested on the PC against a real sshd (`make -C core ssh-interop`
+here, `make -C daemon test` in move-display-module). Not yet run on a Tab5
+with a Move; see "To check on the hardware" at the end.
 
 ## Goal
 
@@ -38,11 +41,17 @@ receiver starts the daemon when it wants a picture.
 - Type **ECDSA P-256**: ESP-IDF's mbedTLS generates and signs it (with the
   P4's ECC hardware), and every candidate ssh library supports it. Ed25519
   is not available with the mbedTLS backend of libssh2.
-- These two files are the only SD writes, and only on first boot. The
-  constraint in CONCEPT.md ("writes nothing") becomes "writes its own key
-  files once, nothing else"; Launcher and other apps are not affected.
+- The private key is a PEM `EC PRIVATE KEY` (SEC1), which OpenSSH reads
+  too (`ssh -i move-display.key ableton@move.local` tests it from a PC).
+  If only the `.pub` is missing, it is written again from the key.
+- These files are written create-only (`O_EXCL`, `board_sd_write_new`):
+  nothing on the card is ever replaced. The constraint in CONCEPT.md
+  ("writes nothing") becomes "writes its own key files once, nothing
+  else"; Launcher and other apps are not affected. If the key cannot be
+  written (or `move-display.key` is not a P-256 key), ssh start is off and
+  the Tab5 works as before.
 - While the key is not yet accepted by the Move, the status screen says so:
-  `add move-display.key.pub` / `to the Move (README)`.
+  `ssh: key not accepted` / `add move-display.key` / `.pub to the Move`.
 
 ### 2. Adding it to the Move
 
@@ -61,27 +70,38 @@ How it gets there, in order of preference:
 
 1. **The tool installs it.** The user copies `move-display.key.pub` to the
    Move with Schwung Manager's file browser (`:7700/files`) into
-   `/data/UserData/move-display/keys/`. The Move Display tool shows "new
-   receiver key: add?" and on a jog click writes the line above (creating
-   `.ssh` with mode 700 and the file with mode 600). Remove: the tool lists
-   added keys and deletes a line on request.
+   `/data/UserData/move-display/keys/`. The Move Display tool shows "New
+   receiver key" and on a jog click writes the line above (creating `.ssh`
+   with mode 700 and the file with mode 600, other lines kept) and removes
+   the file from `keys/`. Remove: Keys → select the key → click → confirm.
+   The tool has no directory listing and `host_system_cmd` returns only an
+   exit code, so the file work is done by the daemon binary:
+   `--keys` (writes `keys.json`), `--key-add FILE`, `--key-remove BASE64`.
+   A key file must be one `type base64 [comment]` line with no options of
+   its own, and its blob must be of the type it names.
 2. **By hand**, for development: `scripts/add-receiver-key.sh
-   move-display.key.pub` in move-display-module, which does the same over
-   ssh.
+   move-display.key.pub` in move-display-module, which copies the file and
+   runs `--key-add` over ssh.
 
 ### 3. The Move's host key
 
 The Tab5 must not sign in to whatever answers as `move.local`.
 
-- **Trust on first use:** on the first successful connection the Tab5
-  stores the Move's ECDSA host key in `move-display.known_host` on the card
-  (a third file, written once).
-- On a later mismatch it does not connect and shows `Move's ssh key
-  changed` / `delete move-display.known_host`. A Move firmware update that
-  regenerates host keys needs that one step.
+- The Tab5 offers only `ecdsa-sha2-nistp256` as host key type, so there
+  is exactly one key to compare.
+- **Trust on first use:** on the first successful connection (the forced
+  command ran) the Tab5 stores the Move's ECDSA host key in
+  `move-display.known_host` on the card (a third file, written once, one
+  `ecdsa-sha2-nistp256 AAAA…` line). An unreadable file turns ssh start
+  off rather than learning a new key.
+- On a later mismatch it does not log in and shows `Move ssh key
+  changed!` / `delete move-display` / `.known_host on SD`, and does not try
+  again until reset. A Move firmware update that regenerates host keys
+  needs that one step.
 - Optional: `host_key = ecdsa-sha2-nistp256 AAAA…` in `move-display.cfg`
-  pins the key up front (from `ssh-keyscan -t ecdsa move.local`); then
-  nothing is learned or written.
+  pins the key up front (`ssh-keyscan -t ecdsa move.local` output can be
+  pasted as it is, host name included); then nothing is learned or
+  written.
 
 ### 4. When the Tab5 connects
 
@@ -92,20 +112,27 @@ The Tab5 must not sign in to whatever answers as `move.local`.
   ssh then.
 - After a start attempt wait 5 s for frames. If none: back off 10 s, 30 s,
   then every 60 s, with the reason on the status screen (`ssh: key not
-  accepted`, `ssh: no answer`, `host key changed`).
-- One connection at a time; the session ends as soon as the forced command
-  returns.
+  accepted`, `ssh: no answer`, `ssh: daemon started,` / `but no picture`,
+  …). Any FRAME or STATUS clears the back-off.
+- One connection at a time, in its own task so HELLOs keep going; the
+  session ends as soon as the forced command returns. Timeout 10 s.
+- `--start --auto` prints one word, which the Tab5 reads from the channel:
+  `started`, `running` (exit 0), `stopped` (exit 0, see 5), `failed`
+  (exit 1, the daemon could not start: `daemon did not start` / `(see its
+  daemon.log)`).
 
 ### 5. "Stop" in the tool must stay stopped
 
 Without this, the Tab5 would restart the daemon seconds after the user
 stopped it.
 
-- The tool's **Stop** writes `/data/UserData/move-display/stopped`; its
-  **Start** removes it.
+- The tool's **Stop** writes `/data/UserData/move-display/stopped` (before
+  stopping, so a receiver cannot slip in between); its **Start** removes
+  it.
 - `--start --auto` (only the ssh key uses `--auto`) exits 0 without
-  starting when that file exists. The Tab5 then shows `stopped on the Move`
-  and retries only every 60 s.
+  starting when that file exists, and prints `stopped`. The Tab5 then shows
+  `stopped on the Move` / `(Start in the tool)` and retries only every
+  60 s.
 - The file lives on `/data`, so a deliberate Stop survives a reboot; the
   receiver starts the daemon again only after Start in the tool.
 - A Move shutdown also makes the daemon send `STOPPING`, so the receiver
@@ -133,16 +160,40 @@ stopped it.
 | move-display-module | daemon: missing control = on, `--start --auto` honours `stopped`; tool: Stop/Start write/remove `stopped`, add/list/remove receiver keys; `scripts/add-receiver-key.sh`; docs |
 | move-display-tab5 | ssh client, key generation, known host, trigger and back-off, status texts, `host_key` setting; CONCEPT.md constraint and install steps |
 
+## The ssh library
+
+**libssh2 1.11.1** with its mbedTLS backend (ESP-IDF's mbedTLS 3.6.2),
+vendored in `components/libssh2` (BSD-3-Clause). ECDSA P-256 user keys, the
+ECDSA host key and `ecdh-sha2-nistp256` key exchange all work with that
+backend. Cost: about 68 KB of flash for libssh2 itself; the image is
+948 KB, 70% of the smallest app partition free.
+
+One libssh2 bug had to be patched: loading an ECDSA key from memory left
+the byte after the PEM unset, and mbedTLS parses PEM only if that byte is
+NUL, so logins failed at random. See `components/libssh2/README.md`.
+
+`main/md_ssh_client.c` (keygen, one login) uses no ESP-IDF API, so
+`make -C core ssh-interop` builds it on the PC with the same libssh2 and
+mbedTLS 3.6.2 and runs it against a throwaway OpenSSH server set up by
+`move-display-d --key-add`: first login and trust on first use, frames from
+the daemon it started, `running`, `stopped`, pinned and changed host keys,
+key removed, no server.
+
 ## Open
 
-- **ssh library.** libssh2 (BSD licence, mbedTLS backend, ports for ESP-IDF
-  exist) is the first choice. wolfSSH supports ESP-IDF officially but is
-  GPLv3 or commercial. To check: libssh2's mbedTLS backend with ECDSA user
-  keys and an ECDSA host key, and flash/RAM cost on the P4 (expected
-  100–200 KB of flash).
-- Handshake time on the P4 (expected well under a second; it happens once
-  per daemon start).
 - The ESP32-C3/C6 OLED firmware (Rust `no_std`) has no realistic ssh client;
   it keeps relying on the tool or on a Tab5 having started the daemon.
 - Under stock Move (no shim, no standalone that publishes) the daemon starts
   but has no picture; the Tab5 shows "no signal", as today.
+- Under Schwung with Mirror Display off, a daemon started over ssh has no
+  source (only the tool's Start switches Mirror Display on); the Tab5 shows
+  `Move: no source` / `Mirror Display off?`.
+
+## To check on the hardware
+
+- Handshake time on the P4 (it happens once per daemon start); the log line
+  `ssh: started: … (N ms)` shows it.
+- The Move's OpenSSH 8.9 with `StrictModes` accepts the key from
+  `/data/UserData/.ssh/authorized_keys` as written by the tool.
+- The daemon started over ssh survives the session (it detaches with
+  `setsid`; checked on the PC) and runs on cores 0–2.

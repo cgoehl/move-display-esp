@@ -28,11 +28,24 @@ See [docs/CONCEPT.md](docs/CONCEPT.md) for the design.
 4. On the Move, install the Move Display tool
    ([move-display-module](https://github.com/cgoehl/move-display-module#install)),
    if it is not there yet.
-5. Start the app. On the Move: Tools → Move Display, click the jog wheel to
-   start.
+5. Start the app. On first boot it writes an ssh key pair to the card
+   (`move-display.key`, `move-display.key.pub`).
+6. Let the Tab5 start the mirror by itself: copy `move-display.key.pub` with
+   Schwung Manager's file browser (`http://move.local:7700/files`) into
+   `/data/UserData/move-display/keys/`, then open Tools → Move Display on
+   the Move and click to add the key. From then on, switching the Tab5 on
+   starts the daemon over ssh, however the Move was booted (also straight
+   into Movy). The key can do nothing else. Stop in the tool stays stopped
+   until Start. Details: [docs/SSH_START.md](docs/SSH_START.md).
 
-The firmware writes nothing to the flash or the SD card and does not touch
-the Wi-Fi co-processor's firmware, so Launcher and other apps keep working.
+   Without the key: on the Move, Tools → Move Display, click the jog wheel
+   to start.
+
+The firmware writes nothing to the flash and does not touch the Wi-Fi
+co-processor's firmware, so Launcher and other apps keep working. On the SD
+card it creates only its own ssh files (the key pair, and
+`move-display.known_host` with the Move's host key after the first login),
+never replacing a file.
 
 ## Build
 
@@ -40,6 +53,7 @@ the Wi-Fi co-processor's firmware, so Launcher and other apps keep working.
 scripts/build.sh           # ESP-IDF v5.4.1 in a container (podman or docker)
 make -C core test          # the hardware-free logic, on the PC
 make -C core interop       # against the real daemon (needs ../move-display-module)
+make -C core ssh-interop   # the ssh start against a local sshd and the daemon
 ```
 
 `scripts/build.sh` writes `dist/move-display-tab5.bin`. With a local ESP-IDF

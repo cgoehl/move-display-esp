@@ -38,3 +38,10 @@ void board_panel_wait_back(void);
  * big or unreadable.
  */
 int board_sd_read(const char *name, char *buf, size_t cap);
+
+/*
+ * Creates `name` in the card's root with `data`; never replaces a file.
+ * Returns 0, or -1 no card, -2 the file exists, -3 write failed (nothing
+ * left behind). Only for the ssh key files (docs/SSH_START.md).
+ */
+int board_sd_write_new(const char *name, const void *data, size_t len);

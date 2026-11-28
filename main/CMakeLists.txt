@@ -5,11 +5,15 @@ idf_component_register(
         "app_main.c"
         "board.c"
         "display.c"
+        "md_ssh_client.c"
         "net.c"
         "panel/esp_lcd_st7123.c"
+        "ssh_start.c"
         "../core/md_cfg.c"
         "../core/md_receiver.c"
         "../core/md_render.c"
+        "../core/md_ssh.c"
+        "../core/md_sshstart.c"
         "../core/md_text.c"
     INCLUDE_DIRS "." "../core"
     REQUIRES
@@ -26,6 +30,8 @@ idf_component_register(
         esp_timer
         esp_wifi
         fatfs
+        libssh2
         lwip
+        mbedtls
         sdmmc
 )

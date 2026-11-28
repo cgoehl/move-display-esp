@@ -5,8 +5,11 @@
  */
 #include "board.h"
 
+#include <errno.h>
+#include <fcntl.h>
 #include <stdio.h>
 #include <string.h>
+#include <unistd.h>
 
 #include "driver/i2c_master.h"
 #include "driver/ledc.h"
@@ -322,7 +325,8 @@ void board_panel_wait_back(void)
 #define SD_IO_LDO_MV 3300
 #define SD_MOUNT "/sd"
 
-int board_sd_read(const char *name, char *buf, size_t cap)
+/* Mounts the card (SPI mode); released again by sd_unmount. */
+static sdmmc_card_t *sd_mount(void)
 {
     static esp_ldo_channel_handle_t io_ldo;
     if (!io_ldo) {
@@ -340,7 +344,7 @@ int board_sd_read(const char *name, char *buf, size_t cap)
         .max_transfer_sz = 4000,
     };
     if (spi_bus_initialize(SPI2_HOST, &bus, SDSPI_DEFAULT_DMA) != ESP_OK) {
-        return -1;
+        return NULL;
     }
     sdmmc_host_t host = SDSPI_HOST_DEFAULT();
     host.slot = SPI2_HOST;
@@ -353,13 +357,28 @@ int board_sd_read(const char *name, char *buf, size_t cap)
         .allocation_unit_size = 0,
     };
     sdmmc_card_t *card = NULL;
-    int ret;
     esp_err_t err = esp_vfs_fat_sdspi_mount(SD_MOUNT, &host, &dev, &mount, &card);
     if (err != ESP_OK) {
         ESP_LOGW(TAG, "SD mount: %s", esp_err_to_name(err));
         spi_bus_free(SPI2_HOST);
+        return NULL;
+    }
+    return card;
+}
+
+static void sd_unmount(sdmmc_card_t *card)
+{
+    esp_vfs_fat_sdcard_unmount(SD_MOUNT, card);
+    spi_bus_free(SPI2_HOST);
+}
+
+int board_sd_read(const char *name, char *buf, size_t cap)
+{
+    sdmmc_card_t *card = sd_mount();
+    if (!card) {
         return -1;
     }
+    int ret;
     char path[96];
     snprintf(path, sizeof path, SD_MOUNT "/%s", name);
     FILE *f = fopen(path, "rb");
@@ -371,7 +390,35 @@ int board_sd_read(const char *name, char *buf, size_t cap)
         ret = ferror(f) || more ? -3 : (int)n;
         fclose(f);
     }
-    esp_vfs_fat_sdcard_unmount(SD_MOUNT, card);
-    spi_bus_free(SPI2_HOST);
+    sd_unmount(card);
+    return ret;
+}
+
+int board_sd_write_new(const char *name, const void *data, size_t len)
+{
+    sdmmc_card_t *card = sd_mount();
+    if (!card) {
+        return -1;
+    }
+    char path[96];
+    snprintf(path, sizeof path, SD_MOUNT "/%s", name);
+    int ret = 0;
+    /* O_EXCL: an existing file is never replaced. */
+    int fd = open(path, O_WRONLY | O_CREAT | O_EXCL, 0644);
+    if (fd < 0) {
+        ret = errno == EEXIST ? -2 : -3;
+    } else {
+        ssize_t w = write(fd, data, len);
+        if (fsync(fd) != 0 || w != (ssize_t)len) {
+            ret = -3;
+        }
+        if (close(fd) != 0) {
+            ret = -3;
+        }
+        if (ret) {
+            unlink(path); /* no half-written key file */
+        }
+    }
+    sd_unmount(card);
     return ret;
 }

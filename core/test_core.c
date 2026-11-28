@@ -1,4 +1,5 @@
-/* PC tests for core/: config parser, receiver rules, renderer, text. */
+/* PC tests for core/: config parser, receiver rules, renderer, text, ssh
+ * formats and the ssh start rules. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -6,6 +7,8 @@
 #include "md_cfg.h"
 #include "md_receiver.h"
 #include "md_render.h"
+#include "md_ssh.h"
+#include "md_sshstart.h"
 #include "md_text.h"
 
 static int failures, checks;
@@ -32,7 +35,7 @@ static void test_cfg(void)
 
     CHECK(parse(&c, "ssid = home\n", err) == 0);
     CHECK(!strcmp(c.ssid, "home") && !strcmp(c.pass, "") && !strcmp(c.host, "move.local"));
-    CHECK(c.rotation == 0 && c.fg == 0xffffff && c.bg == 0 && c.brightness == 80);
+    CHECK(c.rotation == 180 && c.fg == 0xffffff && c.bg == 0 && c.brightness == 80);
     CHECK(c.dim_after_s == 60 && c.dim_brightness == 10);
 
     const char *full = "\xef\xbb\xbf# comment\r\n"
@@ -40,7 +43,7 @@ static void test_cfg(void)
                        "pass=secret12\n"
                        "\n"
                        "host = 192.168.1.20\n"
-                       "rotation = 180\n"
+                       "rotation = 0\n"
                        "fg = #FFa500\n"
                        "bg = 102030\n"
                        "brightness = 100\n"
@@ -50,7 +53,7 @@ static void test_cfg(void)
     CHECK(!strcmp(c.ssid, "My Net # 2 "));
     CHECK(!strcmp(c.pass, "secret12"));
     CHECK(!strcmp(c.host, "192.168.1.20"));
-    CHECK(c.rotation == 180 && c.fg == 0xffa500 && c.bg == 0x102030);
+    CHECK(c.rotation == 0 && c.fg == 0xffa500 && c.bg == 0x102030);
     CHECK(c.brightness == 100 && c.dim_after_s == 0 && c.dim_brightness == 0);
 
     /* Unquoted: '#' after whitespace starts a comment; a leading '#' does not. */
@@ -297,6 +300,143 @@ static void test_example(const char *path)
     CHECK(line == 0 && !strcmp(c.ssid, "My Network") && !strcmp(c.host, "move.local"));
 }
 
+/* A key from `ssh-keygen -t ecdsa -b 256`: its point, and the line it wrote. */
+static const uint8_t test_q[MD_SSH_P256_POINT] = {
+    0x04, 0xe1, 0x37, 0x5d, 0xc8, 0xd1, 0x4c, 0xec, 0x83, 0x92, 0x52, 0xbc, 0x16, 0x12, 0x9a, 0x5b, 0x62,
+    0xe3, 0x9a, 0x11, 0xe5, 0xac, 0xe0, 0x78, 0x77, 0xc5, 0xb7, 0x58, 0xdc, 0xae, 0x08, 0xfe, 0xb8, 0x62,
+    0x2f, 0x8e, 0x54, 0x23, 0x69, 0xd7, 0xc0, 0x8c, 0x6c, 0x68, 0x89, 0xa1, 0x8c, 0x80, 0xb3, 0x70, 0xa1,
+    0x07, 0xa8, 0x78, 0xcd, 0xce, 0x7c, 0xa1, 0x8c, 0x94, 0x8d, 0x3b, 0x87, 0xbe, 0xce};
+#define TEST_B64 "AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBOE3XcjRTOyDklK8FhKaW2LjmhHlrOB4d8W3WNyuCP64Yi+OVCNp18CMbGiJoYyAs3ChB6h4zc58oYyUjTuHvs4="
+
+static void test_ssh_formats(void)
+{
+    char out[MD_SSH_LINE_MAX];
+    uint8_t buf[64];
+
+    /* RFC 4648 test vectors. */
+    const char *plain[] = {"", "f", "fo", "foo", "foob", "fooba", "foobar"};
+    const char *enc[] = {"", "Zg==", "Zm8=", "Zm9v", "Zm9vYg==", "Zm9vYmE=", "Zm9vYmFy"};
+    for (int i = 0; i < 7; i++) {
+        size_t n = strlen(plain[i]);
+        CHECK(md_b64_encode((const uint8_t *)plain[i], n, out, sizeof out) == strlen(enc[i]));
+        CHECK(!strcmp(out, enc[i]));
+        CHECK(md_b64_decode(enc[i], strlen(enc[i]), buf, sizeof buf) == (int)n);
+        CHECK(!memcmp(buf, plain[i], n));
+    }
+    CHECK(md_b64_encode((const uint8_t *)"foo", 3, out, 4) == 0); /* no room for the NUL */
+    CHECK(md_b64_decode("Zm9", 3, buf, sizeof buf) == -1);
+    CHECK(md_b64_decode("Zm=v", 4, buf, sizeof buf) == -1);
+    CHECK(md_b64_decode("Zg==Zg==", 8, buf, sizeof buf) == -1);
+    CHECK(md_b64_decode("Zm9*", 4, buf, sizeof buf) == -1);
+    CHECK(md_b64_decode("Zm9vYmFy", 8, buf, 5) == -1);
+
+    /* Our public key line is byte for byte what ssh-keygen writes. */
+    size_t n = md_ssh_pub_line(test_q, out, sizeof out);
+    CHECK(n == strlen(out) && !strcmp(out, "ecdsa-sha2-nistp256 " TEST_B64 " move-display-tab5\n"));
+    CHECK(md_ssh_pub_line(test_q, out, 100) == 0);
+
+    /* Host keys: ssh-keyscan output, the bare form, comments, junk. */
+    struct md_hostkey a, b;
+    const char *scan = "# move.local:22 SSH-2.0-OpenSSH_8.9\n"
+                       "move.local ecdsa-sha2-nistp256 " TEST_B64 "\n";
+    CHECK(md_hostkey_parse(scan, strlen(scan), &a) == 1 && a.len == 104);
+    CHECK(!memcmp(a.blob + 39, test_q, sizeof test_q));
+    const char *bare = "  ecdsa-sha2-nistp256 " TEST_B64 " some comment\r\n";
+    CHECK(md_hostkey_parse(bare, strlen(bare), &b) == 1 && md_hostkey_equal(&a, &b));
+    CHECK(md_hostkey_format(&a, out, sizeof out) > 0 && !strcmp(out, "ecdsa-sha2-nistp256 " TEST_B64 "\n"));
+    CHECK(md_hostkey_parse(out, strlen(out), &b) == 1 && md_hostkey_equal(&a, &b));
+    b.blob[50] ^= 1;
+    CHECK(!md_hostkey_equal(&a, &b));
+    const char *ed = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJdD7y3aLq454yWBdwLWbieU1ebz9/cu7/QEXn9OIeZJ\n";
+    CHECK(md_hostkey_parse(ed, strlen(ed), &b) == 0);
+    /* Right type word, but the blob is an ed25519 key. */
+    const char *lie = "ecdsa-sha2-nistp256 AAAAC3NzaC1lZDI1NTE5AAAAIJdD7y3aLq454yWBdwLWbieU1ebz9/cu7/QEXn9OIeZJ\n";
+    CHECK(md_hostkey_parse(lie, strlen(lie), &b) == 0 && b.len == 0);
+    CHECK(md_hostkey_parse("", 0, &b) == 0 && md_hostkey_parse("# x\n\n", 5, &b) == 0);
+    struct md_hostkey none = {0};
+    CHECK(!md_hostkey_equal(&none, &none));
+
+    /* The setting, pasted from ssh-keyscan with the host name in front. */
+    struct md_cfg c;
+    char err[32];
+    CHECK(parse(&c, "ssid = a\nhost_key = move.local ecdsa-sha2-nistp256 " TEST_B64 "\n", err) == 0);
+    CHECK(md_hostkey_equal(&c.host_key, &a));
+    CHECK(parse(&c, "ssid = a\n", err) == 0 && c.host_key.len == 0);
+    CHECK(parse(&c, "ssid = a\nhost_key = ssh-rsa AAAA\n", err) == 2 && !strcmp(err, "host_key: ecdsa key"));
+}
+
+static void test_sshstart(void)
+{
+    struct md_sshstart s;
+    const char *l[3];
+
+    md_ss_init(&s, 0, 0);
+    CHECK(md_ss_poll(&s, 100000) == 0); /* no key: never */
+
+    md_ss_init(&s, 1, 1000);
+    md_ss_link_up(&s, 5000);
+    CHECK(md_ss_text(&s, 5000, l) == 0);
+    CHECK(md_ss_poll(&s, 7999) == 0);
+    CHECK(md_ss_poll(&s, 8000) == 1); /* 3 s of HELLOs without an answer */
+    CHECK(s.busy && md_ss_poll(&s, 8001) == 0);
+    CHECK(md_ss_text(&s, 8001, l) == 1 && !strcmp(l[0], "ssh: starting daemon"));
+
+    /* Started, but no picture: 10 s, 30 s, then every 60 s. */
+    md_ss_done(&s, MD_SS_STARTED, 9000);
+    CHECK(md_ss_text(&s, 9000, l) == 1 && !strcmp(l[0], "ssh: daemon started"));
+    CHECK(md_ss_text(&s, 14000, l) == 2 && !strcmp(l[1], "but no picture"));
+    CHECK(md_ss_poll(&s, 18999) == 0 && md_ss_poll(&s, 19000) == 1);
+    md_ss_done(&s, MD_SS_NO_ANSWER, 20000);
+    CHECK(md_ss_text(&s, 20000, l) == 1 && !strcmp(l[0], "ssh: no answer"));
+    CHECK(md_ss_poll(&s, 49999) == 0 && md_ss_poll(&s, 50000) == 1);
+    md_ss_done(&s, MD_SS_AUTH, 50000);
+    CHECK(md_ss_text(&s, 50000, l) == 3 && !strcmp(l[1], "add move-display.key"));
+    CHECK(md_ss_poll(&s, 109999) == 0 && md_ss_poll(&s, 110000) == 1);
+    md_ss_done(&s, MD_SS_AUTH, 110000);
+    CHECK(md_ss_poll(&s, 169999) == 0 && md_ss_poll(&s, 170000) == 1);
+    md_ss_done(&s, MD_SS_RUNNING, 170000);
+
+    /* A frame (or NO_SOURCE, or STOPPING) clears it all. */
+    md_ss_heard(&s, 171000);
+    CHECK(md_ss_text(&s, 171000, l) == 0 && s.fails == 0);
+    CHECK(md_ss_poll(&s, 173999) == 0 && md_ss_poll(&s, 174000) == 1);
+
+    /* Stopped in the tool: every 60 s, and it says so. */
+    md_ss_done(&s, MD_SS_STOPPED, 175000);
+    CHECK(md_ss_text(&s, 200000, l) == 2 && !strcmp(l[0], "stopped on the Move"));
+    CHECK(md_ss_poll(&s, 234999) == 0 && md_ss_poll(&s, 235000) == 1);
+
+    /* Host key changed: never again, not even after a frame. */
+    md_ss_done(&s, MD_SS_HOSTKEY_CHANGED, 236000);
+    CHECK(md_ss_text(&s, 236000, l) == 3 && !strcmp(l[0], "Move ssh key changed!"));
+    CHECK(md_ss_poll(&s, 10000000) == 0);
+    md_ss_heard(&s, 10000001);
+    CHECK(md_ss_poll(&s, 20000000) == 0);
+
+    /* Every status line fits the screen. */
+    for (int r = MD_SS_STARTED; r <= MD_SS_ERROR; r++) {
+        md_ss_init(&s, 1, 0);
+        md_ss_done(&s, (enum md_ss_result)r, 0);
+        for (uint64_t t = 0; t <= 6000; t += 6000) {
+            int n = md_ss_text(&s, t, l);
+            CHECK(n >= 1 && n <= 3);
+            for (int i = 0; i < n; i++) {
+                CHECK(strlen(l[i]) <= MD_TEXT_LINE_CHARS);
+            }
+        }
+    }
+
+    CHECK(md_ss_logged_in(MD_SS_STOPPED) && md_ss_logged_in(MD_SS_DAEMON_FAILED));
+    CHECK(!md_ss_logged_in(MD_SS_AUTH) && !md_ss_logged_in(MD_SS_NO_ANSWER) && !md_ss_logged_in(MD_SS_ERROR));
+    CHECK(md_ss_parse_word("started\n", 0) == MD_SS_STARTED);
+    CHECK(md_ss_parse_word("running", 0) == MD_SS_RUNNING);
+    CHECK(md_ss_parse_word("stopped\r\n", 0) == MD_SS_STOPPED);
+    CHECK(md_ss_parse_word("failed\n", 1) == MD_SS_DAEMON_FAILED);
+    CHECK(md_ss_parse_word("started\n", 1) == MD_SS_ERROR);
+    CHECK(md_ss_parse_word("", 0) == MD_SS_ERROR);
+    CHECK(md_ss_parse_word("startedx", 0) == MD_SS_ERROR);
+}
+
 int main(int argc, char **argv)
 {
     if (argc > 1) {
@@ -306,6 +446,8 @@ int main(int argc, char **argv)
     test_receiver();
     test_render();
     test_text();
+    test_ssh_formats();
+    test_sshstart();
     printf("%d checks, %d failed\n", checks, failures);
     return failures ? 1 : 0;
 }
