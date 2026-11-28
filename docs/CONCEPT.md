@@ -1,7 +1,8 @@
 # Concept: move-display on the M5Stack Tab5
 
 The Tab5 is a second receiver for the
-[move-display](https://github.com/cgoehl/move-display) daemon, next to the
+[move-display](https://github.com/cgoehl/move-display) daemon
+(from [move-display-module](https://github.com/cgoehl/move-display-module)), next to the
 ESP32-C3/C6 with its small OLED. It shows the Move's 128×64 screen full
 screen on the Tab5's 5" 1280×720 panel.
 
@@ -59,7 +60,7 @@ Layout:
 
 - `core/`: everything without hardware, plain C11, tested on the PC
   (`make -C core test`):
-  - `protocol.h`: copied from move-display `module/daemon/protocol.h`
+  - `protocol.h`: copied from move-display-module `daemon/protocol.h`
   - `md_receiver`: the client rules (HELLO pacing, session/seq acceptance,
     refresh skipping, no-signal timeout); a port of md-core's `receiver.rs`
   - `md_cfg`: the config-file parser

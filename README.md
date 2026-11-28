@@ -3,8 +3,9 @@
 Shows the Ableton Move's screen on an M5Stack Tab5, full screen, over Wi-Fi.
 
 It is a receiver for [move-display](https://github.com/cgoehl/move-display):
-the `move-display-d` daemon on the Move (installed with the move-display
-Schwung tool) streams the screen; this firmware draws it. It can run next to
+the `move-display-d` daemon on the Move streams the screen; this firmware
+draws it. The daemon comes with the Move Display Schwung tool from
+[move-display-module](https://github.com/cgoehl/move-display-module). It can run next to
 the ESP32-C3/C6 OLED receiver.
 
 See [docs/CONCEPT.md](docs/CONCEPT.md) for the design.
@@ -24,7 +25,11 @@ See [docs/CONCEPT.md](docs/CONCEPT.md) for the design.
 
    All settings: [docs/CONCEPT.md](docs/CONCEPT.md#settings-move-displaycfg-on-the-sd-card),
    or [move-display.cfg.example](move-display.cfg.example).
-4. Start the app. On the Move, open the move-display tool and start it.
+4. On the Move, install the Move Display tool
+   ([move-display-module](https://github.com/cgoehl/move-display-module#install)),
+   if it is not there yet.
+5. Start the app. On the Move: Tools → Move Display, click the jog wheel to
+   start.
 
 The firmware writes nothing to the flash or the SD card and does not touch
 the Wi-Fi co-processor's firmware, so Launcher and other apps keep working.
@@ -34,7 +39,7 @@ the Wi-Fi co-processor's firmware, so Launcher and other apps keep working.
 ```sh
 scripts/build.sh           # ESP-IDF v5.4.1 in a container (podman or docker)
 make -C core test          # the hardware-free logic, on the PC
-make -C core interop       # against the real daemon (needs ../move-display)
+make -C core interop       # against the real daemon (needs ../move-display-module)
 ```
 
 `scripts/build.sh` writes `dist/move-display-tab5.bin`. With a local ESP-IDF
@@ -44,5 +49,5 @@ need Launcher.
 
 ## Status
 
-Built and tested on the PC; not yet run on a Tab5. Touch input is not in v1
+Runs on a Tab5 with a Move. Touch input is not in v1
 (see the concept for why).

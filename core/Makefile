@@ -1,6 +1,6 @@
 # PC build of the hardware-free core, for tests.
 #   make test            unit tests (SAN=1: with sanitizers)
-#   make interop         against the real daemon in ../../move-display
+#   make interop         against the real daemon in ../../move-display-module
 #   make check-protocol  protocol.h still identical to the daemon's
 
 CC ?= cc
@@ -10,7 +10,7 @@ ifeq ($(SAN),1)
 CFLAGS += -fsanitize=address,undefined -fno-sanitize-recover=all
 endif
 BUILD ?= build
-MOVE_DISPLAY ?= ../../move-display
+MODULE ?= ../../move-display-module
 
 SRC = md_cfg.c md_receiver.c md_render.c md_text.c
 HDR = $(wildcard *.h)
@@ -30,10 +30,10 @@ test: $(BUILD)/test_core
 	$(BUILD)/test_core ../move-display.cfg.example
 
 interop: $(BUILD)/pc_client
-	sh interop.sh $(BUILD)/pc_client $(MOVE_DISPLAY)/module/daemon $(abspath $(BUILD))
+	sh interop.sh $(BUILD)/pc_client $(MODULE)/daemon $(abspath $(BUILD))
 
 check-protocol:
-	diff -u $(MOVE_DISPLAY)/module/daemon/protocol.h protocol.h && echo "protocol.h in sync"
+	diff -u $(MODULE)/daemon/protocol.h protocol.h && echo "protocol.h in sync"
 
 clean:
 	rm -rf $(BUILD)

@@ -6,8 +6,9 @@ screen, received from the move-display daemon over Wi-Fi.
 - `docs/CONCEPT.md`: the design and the hardware facts. Read it first.
 - The protocol contract is move-display's `docs/PROTOCOL.md`
   (`../move-display`, upstream `cgoehl/move-display`). Change it there first.
-  `core/protocol.h` is a verbatim copy of that repo's
-  `module/daemon/protocol.h`; `make -C core check-protocol` diffs them.
+  `core/protocol.h` is a verbatim copy of the daemon's `daemon/protocol.h`
+  in `../move-display-module` (upstream `cgoehl/move-display-module`);
+  `make -C core check-protocol` diffs them.
 
 ## Hard rules
 
