@@ -9,7 +9,9 @@ idf_component_register(
         "net.c"
         "panel/esp_lcd_st7123.c"
         "ssh_start.c"
+        "touch.c"
         "../core/md_cfg.c"
+        "../core/md_gesture.c"
         "../core/md_receiver.c"
         "../core/md_render.c"
         "../core/md_ssh.c"
@@ -26,6 +28,8 @@ idf_component_register(
         esp_event
         esp_hw_support
         esp_lcd
+        espressif__esp_lcd_touch_gt911
+        espressif__esp_lcd_touch_st7123
         esp_netif
         esp_timer
         esp_wifi

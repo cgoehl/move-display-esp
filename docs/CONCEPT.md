@@ -128,9 +128,9 @@ host = move.local       # mDNS name or IPv4 address of the Move
 rotation = 180          # 180 (default) or 0: which side the USB port is on
 fg = #ffffff            # pixel colour
 bg = #000000            # background colour
-brightness = 80         # backlight, 1..100 %
+brightness = 80         # 1..100, as seen (exponential: 80 is about 26 % of full)
 dim_after = 60          # seconds without a picture before dimming; 0 = never
-dim_brightness = 10     # backlight while dimmed, 0..100 %
+dim_brightness = 10     # while dimmed, same scale; 0 = off
 host_key = ecdsa-sha2-nistp256 AAAA…   # optional: pin the Move's ssh host key
 ```
 
@@ -164,24 +164,65 @@ Launcher does on the Tab5. Nothing else uses it.
 The backlight dims to `dim_brightness` after `dim_after` seconds without a
 signal and comes back with the first frame. No sleep modes in v1.
 
-## Touch: not in v1
+## Touch: the backlight only
 
-Touch gestures (top half: jog wheel; lower half: Back, jog press, Menu)
-would need the Move to accept input, and it cannot today without breaking a
-rule of the Move side (move-display-module): "only **read** Schwung's shared
-memory".
+| gesture | does |
+|---|---|
+| swipe up / down, anywhere | brightness follows the finger: 540 px of travel is the whole range, level 1–100 |
+| double tap | backlight off, or back on |
+| any touch | wakes a dimmed backlight for `dim_after` seconds |
 
-- Schwung's injection path is the `/schwung-midi-inject` shared-memory ring;
-  writing it is exactly what the rule forbids.
-- `move_midi_inject_to_move()` exists only in a tool's JavaScript while the
-  tool's UI is open; our tool starts the daemon and exits.
-- `schwung-testd` (TCP 47777) is a development and CI daemon.
+Levels are brightness as seen: the eye sees ratios, so the light is
+exponential in the level, the same factor (about 7 %) per step, from
+0.125 % of full at 1 to full at 100 (`md_light_split`):
 
-If the rule is relaxed for that one ring, the plan is: a new client→Move
-message type `INPUT` in PROTOCOL.md (additive, no version bump) carrying
-CC 14 (jog, relative), CC 3 (jog press), CC 51 (Back), CC 50 (Menu); the
-daemon forwards it into the ring; the Tab5 reads the touch controller and
-maps gestures to those CCs.
+| level | 1 | 10 | 30 | 50 | 70 | 80 | 90 | 100 |
+|---|---|---|---|---|---|---|---|---|
+| light, % of full | 0.13 | 0.23 | 0.9 | 3.4 | 13 | 26 | 51 | 100 |
+
+The backlight is set in 0.01 % steps (12-bit PWM) and carries the light
+down to 0.5 %; below that (levels 1 to about 20) it stays at 0.5 % and the
+picture's colours dim instead, to 25 % of `fg`/`bg`. A backlight at a few
+percent is still bright, and much lower the LED is not reliable.
+`brightness` and `dim_brightness` use the same levels.
+
+The level lasts until reset; `brightness` in `move-display.cfg` stays the
+start value (the firmware never rewrites the settings file).
+
+- Controllers: GT911 (at 0x14 or 0x5D) on the ILI9881C variant, ST7123
+  (0x55) on the other, found by the same probe that picks the panel. The
+  drivers are Espressif's `esp_lcd_touch_gt911` 1.1.3 and
+  `esp_lcd_touch_st7123` 1.0.0, the versions (and hashes) of M5Stack's
+  user demo. Polled every 20 ms, no interrupt line.
+- The GT911 is woken on every start as M5GFX does it (INT, GPIO 23, low
+  58 ms, high 2 ms, then input). Launcher leaves it asleep, and asleep it
+  still answers I2C, with an empty configuration (version 0, 0×0) and never
+  a touch. LCD and touch also get a reset pulse through IO expander 1.
+- Coordinates are panel pixels (portrait 720×1280, no swap or mirror, as
+  the BSP sets them); `md_view_from_panel` turns them into the landscape
+  view for `rotation` 0 or 180, the inverse of `md_render`'s mapping, so
+  "up" is up as you look at it. `core/md_gesture` does the rest and is
+  tested on the PC.
+
+### Why not control the Move
+
+Touch as a jog wheel or buttons would need the Move to accept input, and
+that depends on which program owns the Move's hardware: whoever has
+`/dev/ablspi0.0` open gets the pads, buttons and jog (MIDI over SPI from the
+XMOS) and draws the screen.
+
+| boot | owns SPI | a way to inject input |
+|---|---|---|
+| Schwung (stock Move + shim) | MoveOriginal with Schwung's shim | `/schwung-midi-inject`, the shim's ring into Move's MIDI input; writing it breaks the Move side's "only **read** Schwung's shared memory" rule. `move_midi_inject_to_move()` exists only in a tool's JavaScript while its UI is open. |
+| a standalone such as Movy, booted directly | its own host binary | only what that program offers; no shim, no ring |
+| stock Move, no Schwung | Move | none |
+
+The picture works everywhere only because Schwung and Movy happen to publish
+the screen to the same segment. There is no such common path for input, so
+control would need one adapter per platform, each on undocumented
+internals, or a shared input convention adopted by Schwung and Movy (a
+change in Schwung, which this project must not require). Gestures that act
+on the Tab5 alone work the same however the Move was booted.
 
 ## Install
 

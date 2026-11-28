@@ -62,6 +62,15 @@ card it creates only its own ssh files (the key pair, and
 `move-display.known_host` with the Move's host key after the first login),
 never replacing a file.
 
+## Use
+
+- **Swipe up / down** anywhere: brightness, in even steps as seen, from
+  very dark (the pixels dim with the backlight) to full. **Double tap**:
+  backlight off and on. Until reset; `brightness` in `move-display.cfg` is
+  the start value.
+- When there is no picture, the screen says what is missing, layer by
+  layer: Wi-Fi, name resolution (`move.local`), UDP 7690, the ssh start.
+
 ## Build
 
 ```sh
@@ -78,5 +87,6 @@ need Launcher.
 
 ## Status
 
-Runs on a Tab5 with a Move. Touch input is not in v1
-(see the concept for why).
+Runs on a Tab5 (ILI9881C variant) with a Move, including the ssh start.
+Touch adjusts the backlight only; it does not control the Move (see the
+concept for why). The ST7123 variant's panel and touch paths are untested.

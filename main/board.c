@@ -23,6 +23,8 @@
 #include "esp_lcd_mipi_dsi.h"
 #include "esp_lcd_panel_io.h"
 #include "esp_lcd_panel_ops.h"
+#include "esp_lcd_touch_gt911.h"
+#include "esp_lcd_touch_st7123.h"
 #include "esp_ldo_regulator.h"
 #include "esp_log.h"
 #include "esp_vfs_fat.h"
@@ -133,11 +135,15 @@ esp_err_t board_init(void)
      * Tab5). Every register used is written below instead. */
 
     /* Expander 1: P1 speaker, P2 ext 5 V, P4 LCD reset, P5 touch reset,
-     * P6 camera reset. As the BSP, but the speaker amplifier stays off. */
+     * P6 camera reset. As the BSP, but the speaker amplifier stays off.
+     * LCD and touch get a real reset pulse (low, then high): started from
+     * Launcher they are still running in whatever state it left. */
+    exp_write(e1, EXP_REG_OUT_SET, 0x44);  /* P2 P6 high; P4, P5 low: LCD and touch in reset */
     exp_write(e1, EXP_REG_IO_DIR, 0x7f);   /* P0..P6 outputs */
     exp_write(e1, EXP_REG_OUT_H_IM, 0x00);
     exp_write(e1, EXP_REG_PULL_SEL, 0x7f);
     exp_write(e1, EXP_REG_PULL_EN, 0x7f);
+    vTaskDelay(pdMS_TO_TICKS(20));
     exp_write(e1, EXP_REG_OUT_SET, 0x74);  /* P2 P4 P5 P6 high (BSP: 0x76, +P1 speaker) */
 
     /* Expander 2: P0 Wi-Fi (C6) power, P3 USB 5 V, P7 charging. As the BSP. */
@@ -181,10 +187,15 @@ esp_err_t board_backlight_init(void)
     return ledc_channel_config(&c);
 }
 
-void board_backlight_set(int percent)
+void board_backlight_set(int permyriad)
 {
-    percent = percent < 0 ? 0 : percent > 100 ? 100 : percent;
-    ledc_set_duty(LEDC_LOW_SPEED_MODE, BACKLIGHT_CH, (uint32_t)(BACKLIGHT_MAX * percent / 100));
+    permyriad = permyriad < 0 ? 0 : permyriad > 10000 ? 10000 : permyriad;
+    /* Rounded, but never 0 unless asked: the lowest levels are a few counts. */
+    uint32_t duty = (uint32_t)((BACKLIGHT_MAX * permyriad + 5000) / 10000);
+    if (permyriad > 0 && duty == 0) {
+        duty = 1;
+    }
+    ledc_set_duty(LEDC_LOW_SPEED_MODE, BACKLIGHT_CH, duty);
     ledc_update_duty(LEDC_LOW_SPEED_MODE, BACKLIGHT_CH);
 }
 
@@ -197,6 +208,9 @@ void board_backlight_set(int percent)
 #define GT911_ADDR 0x5d
 #define GT911_ADDR_BACKUP 0x14
 #define ST7123_TOUCH_ADDR 0x55
+#define TOUCH_INT_GPIO 23 /* GT911 INT (M5 BSP) */
+
+static uint8_t s_touch_addr; /* the touch controller found, 0 if none */
 
 static SemaphoreHandle_t s_refresh;
 static int s_swap_pending;
@@ -310,9 +324,14 @@ esp_err_t board_panel_init(board_panel_t *out)
 {
     memset(out, 0, sizeof *out);
     /* The panel variant goes with its touch controller (as the BSP detects it). */
-    int st7123 = i2c_master_probe(s_i2c, GT911_ADDR_BACKUP, 50) != ESP_OK &&
-                 i2c_master_probe(s_i2c, GT911_ADDR, 50) != ESP_OK &&
-                 i2c_master_probe(s_i2c, ST7123_TOUCH_ADDR, 50) == ESP_OK;
+    if (i2c_master_probe(s_i2c, GT911_ADDR_BACKUP, 50) == ESP_OK) {
+        s_touch_addr = GT911_ADDR_BACKUP;
+    } else if (i2c_master_probe(s_i2c, GT911_ADDR, 50) == ESP_OK) {
+        s_touch_addr = GT911_ADDR;
+    } else if (i2c_master_probe(s_i2c, ST7123_TOUCH_ADDR, 50) == ESP_OK) {
+        s_touch_addr = ST7123_TOUCH_ADDR;
+    }
+    int st7123 = s_touch_addr == ST7123_TOUCH_ADDR;
     out->name = st7123 ? "ST7123" : "ILI9881C";
     ESP_LOGI(TAG, "panel: %s", out->name);
 
@@ -357,6 +376,53 @@ void board_panel_show(board_panel_t *p, int i)
 void board_panel_wait_back(void)
 {
     wait_swap();
+}
+
+/* ---- Touch ----------------------------------------------------------------------- */
+
+/* As M5Stack's BSP: panel resolution, no swap or mirror, polled (no INT). */
+esp_err_t board_touch_init(esp_lcd_touch_handle_t *out)
+{
+    *out = NULL;
+    if (!s_touch_addr) {
+        return ESP_ERR_NOT_FOUND;
+    }
+    const esp_lcd_touch_config_t cfg = {
+        .x_max = PANEL_W,
+        .y_max = PANEL_H,
+        .rst_gpio_num = GPIO_NUM_NC,
+        .int_gpio_num = GPIO_NUM_NC,
+    };
+    esp_lcd_panel_io_handle_t io = NULL;
+    if (s_touch_addr != ST7123_TOUCH_ADDR) {
+        /* Wake the GT911 the way M5GFX does on every start (INT low 58 ms,
+         * high 2 ms, then input): Launcher leaves it asleep, and asleep it
+         * still answers I2C, with an empty config and no touches. */
+        gpio_config_t io_int = {.pin_bit_mask = 1ull << TOUCH_INT_GPIO, .mode = GPIO_MODE_OUTPUT};
+        gpio_config(&io_int);
+        gpio_set_level(TOUCH_INT_GPIO, 0);
+        vTaskDelay(pdMS_TO_TICKS(58));
+        gpio_set_level(TOUCH_INT_GPIO, 1);
+        vTaskDelay(pdMS_TO_TICKS(2));
+        io_int.mode = GPIO_MODE_INPUT;
+        io_int.pull_up_en = GPIO_PULLUP_ENABLE;
+        gpio_config(&io_int);
+        vTaskDelay(pdMS_TO_TICKS(50));
+    }
+    if (s_touch_addr == ST7123_TOUCH_ADDR) {
+        esp_lcd_panel_io_i2c_config_t io_cfg = ESP_LCD_TOUCH_IO_I2C_ST7123_CONFIG();
+        io_cfg.scl_speed_hz = 100000;
+        ESP_RETURN_ON_ERROR(esp_lcd_new_panel_io_i2c(s_i2c, &io_cfg, &io), TAG, "touch io");
+        ESP_RETURN_ON_ERROR(esp_lcd_touch_new_i2c_st7123(io, &cfg, out), TAG, "ST7123 touch");
+    } else {
+        esp_lcd_panel_io_i2c_config_t io_cfg = ESP_LCD_TOUCH_IO_I2C_GT911_CONFIG();
+        io_cfg.dev_addr = s_touch_addr;
+        io_cfg.scl_speed_hz = 400000;
+        ESP_RETURN_ON_ERROR(esp_lcd_new_panel_io_i2c(s_i2c, &io_cfg, &io), TAG, "touch io");
+        ESP_RETURN_ON_ERROR(esp_lcd_touch_new_i2c_gt911(io, &cfg, out), TAG, "GT911 touch");
+    }
+    ESP_LOGI(TAG, "touch: %s at 0x%02x", s_touch_addr == ST7123_TOUCH_ADDR ? "ST7123" : "GT911", s_touch_addr);
+    return ESP_OK;
 }
 
 /* ---- SD card (SPI mode) -------------------------------------------------------- */

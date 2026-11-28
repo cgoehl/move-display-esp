@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "md_cfg.h"
+#include "md_gesture.h"
 #include "md_receiver.h"
 #include "md_render.h"
 #include "md_ssh.h"
@@ -435,6 +436,114 @@ static void test_sshstart(void)
     CHECK(md_ss_parse_word("startedx", 0) == MD_SS_ERROR);
 }
 
+/* The touch mapping is md_render's, inverted: light one source pixel, find
+ * it on the panel, map that panel point back, land in the same source pixel. */
+static void test_touch_mapping(void)
+{
+    uint16_t row[MD_PANEL_W];
+    uint16_t *p = panel_buf();
+    const int pts[][2] = {{0, 0}, {127, 63}, {5, 60}, {100, 3}};
+    for (int rot = 0; rot <= 180; rot += 180) {
+        for (size_t k = 0; k < sizeof pts / sizeof pts[0]; k++) {
+            uint8_t px[MD_FRAME_BYTES] = {0};
+            int sx = pts[k][0], sy = pts[k][1];
+            px[(sy >> 3) * MD_SRC_W + sx] = (uint8_t)(1u << (sy & 7));
+            md_render(px, p, rot, 0xffff, 0, row);
+            int found = 0, ok = 1;
+            for (int y = 0; y < MD_PANEL_H; y++) {
+                for (int x = 0; x < MD_PANEL_W; x++) {
+                    if (p[y * MD_PANEL_W + x] != 0xffff) {
+                        continue;
+                    }
+                    found++;
+                    int vx, vy;
+                    md_view_from_panel(x, y, rot, &vx, &vy);
+                    int top = (MD_VIEW_H - MD_SRC_H * MD_SCALE) / 2;
+                    ok &= vx / MD_SCALE == sx && (vy - top) / MD_SCALE == sy && vy >= top;
+                }
+            }
+            CHECK(found == MD_SCALE * MD_SCALE && ok);
+        }
+    }
+}
+
+static void test_gesture(void)
+{
+    struct md_gesture g;
+    int level = 0;
+    md_gesture_init(&g);
+
+    /* Swipe up by 270 px from 50 %: 100 %; then down past the bottom: 5 %. */
+    CHECK(md_gesture_update(&g, 1, 600, 500, 0, 50, &level) == MD_G_TOUCH);
+    CHECK(md_gesture_update(&g, 1, 600, 490, 10, 50, &level) == MD_G_NONE); /* within the slop */
+    CHECK(md_gesture_update(&g, 1, 605, 470, 20, 50, &level) == MD_G_NONE); /* recognised, starts here */
+    CHECK(md_gesture_update(&g, 1, 605, 362, 40, 50, &level) == MD_G_LEVEL && level == 70);
+    CHECK(md_gesture_update(&g, 1, 605, 200, 60, 50, &level) == MD_G_LEVEL && level == 100);
+    CHECK(md_gesture_update(&g, 1, 605, 100, 70, 50, &level) == MD_G_NONE); /* still 100: no event */
+    CHECK(md_gesture_update(&g, 1, 605, 600, 80, 50, &level) == MD_G_LEVEL && level == 26);
+    CHECK(md_gesture_update(&g, 0, 0, 0, 90, 50, &level) == MD_G_NONE); /* a swipe is no tap */
+
+    md_gesture_init(&g);
+    md_gesture_update(&g, 1, 600, 100, 0, 20, &level);
+    md_gesture_update(&g, 1, 600, 130, 10, 20, &level);
+    CHECK(md_gesture_update(&g, 1, 600, 700, 20, 20, &level) == MD_G_LEVEL && level == MD_G_MIN_LEVEL);
+
+    /* Light: exponential in the level (the same ratio per step), the
+     * backlight down to 0.5 %, the colours below that. */
+    int bl, cp;
+    md_light_split(100, &bl, &cp);
+    CHECK(bl == 10000 && cp == 1000);
+    md_light_split(1, &bl, &cp);
+    CHECK(bl == MD_LIGHT_BACKLIGHT_MIN && cp == 250);
+    md_light_split(0, &bl, &cp);
+    CHECK(bl == 0);
+    double prev = 0;
+    int ratios_ok = 1, colour_only_low = 1;
+    for (int l = 1; l <= 100; l++) {
+        md_light_split(l, &bl, &cp);
+        double light = bl / 1e4 * cp / 1e3;
+        if (l > 1) {
+            double r = light / prev; /* about 7 % per step, give or take rounding */
+            ratios_ok &= r > 1.04 && r < 1.10;
+        }
+        colour_only_low &= cp == 1000 || bl == MD_LIGHT_BACKLIGHT_MIN;
+        prev = light;
+    }
+    CHECK(ratios_ok && colour_only_low);
+    /* The upper half is a real change, not 80 % vs 100 %: level 50 is
+     * under 5 % of full. */
+    md_light_split(50, &bl, &cp);
+    CHECK(bl < 500 && cp == 1000);
+    CHECK(md_rgb_scale(0xffffff, 1000) == 0xffffff && md_rgb_scale(0xffffff, 0) == 0);
+    CHECK(md_rgb_scale(0xff8000, 500) == 0x804000);
+    CHECK(md_rgb_scale(0x102030, 80) == 0x010304); /* 1.28, 2.56, 3.84 rounded */
+
+    /* Sideways: nothing. */
+    md_gesture_init(&g);
+    md_gesture_update(&g, 1, 100, 300, 0, 50, &level);
+    CHECK(md_gesture_update(&g, 1, 200, 310, 10, 50, &level) == MD_G_NONE);
+    CHECK(md_gesture_update(&g, 1, 900, 100, 20, 50, &level) == MD_G_NONE);
+    md_gesture_update(&g, 0, 0, 0, 30, 50, &level);
+
+    /* Double tap toggles; a single tap does nothing; a slow pair does not count. */
+    md_gesture_init(&g);
+    CHECK(md_gesture_update(&g, 1, 400, 300, 1000, 50, &level) == MD_G_TOUCH);
+    CHECK(md_gesture_update(&g, 0, 0, 0, 1080, 50, &level) == MD_G_NONE);
+    CHECK(md_gesture_update(&g, 1, 405, 302, 1250, 50, &level) == MD_G_TOUCH);
+    CHECK(md_gesture_update(&g, 0, 0, 0, 1320, 50, &level) == MD_G_TOGGLE);
+    CHECK(md_gesture_update(&g, 1, 400, 300, 2000, 50, &level) == MD_G_TOUCH);
+    md_gesture_update(&g, 0, 0, 0, 2050, 50, &level);
+    CHECK(md_gesture_update(&g, 1, 400, 300, 2600, 50, &level) == MD_G_TOUCH); /* 550 ms later */
+    CHECK(md_gesture_update(&g, 0, 0, 0, 2650, 50, &level) == MD_G_NONE);
+    CHECK(md_gesture_update(&g, 0, 0, 0, 3100, 50, &level) == MD_G_NONE);
+    /* A long press is no tap. */
+    md_gesture_init(&g);
+    md_gesture_update(&g, 1, 400, 300, 0, 50, &level);
+    md_gesture_update(&g, 0, 0, 0, 50, 50, &level);
+    md_gesture_update(&g, 1, 400, 300, 100, 50, &level);
+    CHECK(md_gesture_update(&g, 0, 0, 0, 500, 50, &level) == MD_G_NONE);
+}
+
 int main(int argc, char **argv)
 {
     if (argc > 1) {
@@ -446,6 +555,8 @@ int main(int argc, char **argv)
     test_text();
     test_ssh_formats();
     test_sshstart();
+    test_touch_mapping();
+    test_gesture();
     printf("%d checks, %d failed\n", checks, failures);
     return failures ? 1 : 0;
 }

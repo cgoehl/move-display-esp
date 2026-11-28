@@ -20,9 +20,9 @@ struct md_cfg {
     int rotation;  /* 0 or 180 (default) */
     uint32_t fg;   /* 0xRRGGBB */
     uint32_t bg;
-    int brightness;     /* 1..100 */
+    int brightness;     /* 1..100, as seen (md_light_split) */
     int dim_after_s;    /* 0 = never */
-    int dim_brightness; /* 0..100 */
+    int dim_brightness; /* 0..100, same scale */
     struct md_hostkey host_key; /* pinned Move ssh host key; len 0: trust on first use */
 };
 

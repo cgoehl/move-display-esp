@@ -9,13 +9,15 @@
 #include <stdint.h>
 
 #include "esp_err.h"
+#include "esp_lcd_touch.h"
 #include "esp_lcd_types.h"
 
 /* I2C bus and both IO expanders: LCD and touch out of reset, C6 powered. */
 esp_err_t board_init(void);
 
 esp_err_t board_backlight_init(void);
-void board_backlight_set(int percent);
+/* 0..10000 (0.01 % steps; the PWM has 4096). */
+void board_backlight_set(int permyriad);
 
 typedef struct {
     esp_lcd_panel_handle_t panel;
@@ -24,6 +26,10 @@ typedef struct {
 } board_panel_t;
 
 esp_err_t board_panel_init(board_panel_t *out);
+
+/* The touch controller of the detected panel variant (call after
+ * board_panel_init). Coordinates are panel pixels, 720x1280 portrait. */
+esp_err_t board_touch_init(esp_lcd_touch_handle_t *out);
 
 /* Shows fb[i] from the next refresh on. Returns at once. */
 void board_panel_show(board_panel_t *p, int i);

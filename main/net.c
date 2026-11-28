@@ -234,6 +234,7 @@ static void mirror_task(void *arg)
         /* 1. Network up. */
         while (s_wifi_state != WIFI_UP) {
             show(s_wifi_state == WIFI_FAILED ? wifi_problem() : "Wi-Fi: connecting", s_cfg.ssid);
+            display_service();
             display_dim(s_cfg.dim_after_s > 0 && now_ms() - no_signal_since > (uint64_t)s_cfg.dim_after_s * 1000);
             vTaskDelay(pdMS_TO_TICKS(200));
         }
@@ -252,6 +253,7 @@ static void mirror_task(void *arg)
             }
             ESP_LOGI(TAG, "mirror: %s not resolved", s_cfg.host);
             show(s_cfg.host, "name not resolved");
+            display_service();
             vTaskDelay(pdMS_TO_TICKS(1000));
         }
         if (!found) {
@@ -298,6 +300,7 @@ static void mirror_task(void *arg)
                 no_signal_since = 0;
                 display_dim(0);
             }
+            display_service();
             if (md_receiver_poll_timeout(&s_rx, now_ms())) {
                 ESP_LOGI(TAG, "mirror: udp %d: no reply for %d ms", MD_PORT, MD_NO_SIGNAL_MS);
             }

@@ -17,6 +17,7 @@
 #include "md_cfg.h"
 #include "net.h"
 #include "ssh_start.h"
+#include "touch.h"
 
 static const char *TAG = "main";
 
@@ -95,6 +96,7 @@ void app_main(void)
         halt();
     }
     display_init(&s_panel, &cfg);
+    touch_start(&cfg);
     status("move-display", "reading ssh key", NULL, NULL);
     int ssh = ssh_start_init(&cfg);
     display_forget_status();

@@ -14,7 +14,7 @@ endif
 BUILD ?= build
 MODULE ?= ../../move-display-module
 
-SRC = md_cfg.c md_receiver.c md_render.c md_ssh.c md_sshstart.c md_text.c
+SRC = md_cfg.c md_gesture.c md_receiver.c md_render.c md_ssh.c md_sshstart.c md_text.c
 HDR = $(wildcard *.h)
 
 all: $(BUILD)/test_core $(BUILD)/pc_client
@@ -23,10 +23,10 @@ $(BUILD):
 	mkdir -p $@
 
 $(BUILD)/test_core: test_core.c $(SRC) $(HDR) | $(BUILD)
-	$(CC) $(CFLAGS) -o $@ test_core.c $(SRC)
+	$(CC) $(CFLAGS) -o $@ test_core.c $(SRC) -lm
 
 $(BUILD)/pc_client: pc_client.c $(SRC) $(HDR) | $(BUILD)
-	$(CC) $(CFLAGS) -o $@ pc_client.c $(SRC)
+	$(CC) $(CFLAGS) -o $@ pc_client.c $(SRC) -lm
 
 test: $(BUILD)/test_core
 	$(BUILD)/test_core ../move-display.cfg.example

@@ -11,9 +11,9 @@ rotation = 180          # 180 or 0: turn the picture if it is upside down
 fg = #ffffff            # pixel colour
 bg = #000000            # background colour
 
-brightness = 80         # backlight, 1..100 %
+brightness = 80         # 1..100, as seen (exponential: 80 is about 26 % of full)
 dim_after = 60          # seconds without a picture before dimming; 0 = never
-dim_brightness = 10     # backlight while dimmed, 0..100 %
+dim_brightness = 10     # while dimmed, same scale; 0 = off
 
 # The Move's ssh host key, pinned (from: ssh-keyscan -t ecdsa move.local).
 # Without it the key is learned on the first login and kept in
