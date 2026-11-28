@@ -7,6 +7,7 @@
 #include "freertos/task.h"
 #include "hal.h"
 #include "md_gesture.h"
+#include "menu.h"
 
 static const char *TAG = "touch";
 
@@ -16,7 +17,7 @@ static void touch_task(void *arg)
 {
     (void)arg;
     struct md_gesture g;
-    md_gesture_init(&g);
+    md_gesture_init(&g, 0.0f); /* brightness swipes on the right half */
     int down_level = -1; /* brightness when the finger came down */
     for (;;) {
         vTaskDelay(pdMS_TO_TICKS(POLL_MS));
@@ -33,8 +34,16 @@ static void touch_task(void *arg)
         case MD_G_LEVEL:
             display_set_brightness(level);
             break;
-        case MD_G_TOGGLE:
-            display_toggle_backlight();
+        case MD_G_DOUBLE_TAP:
+            /* Right half: backlight off/on. Left half: the Wi-Fi menu. */
+            if (g.tap_x < 0.0f) {
+                menu_toggle();
+            } else {
+                display_toggle_backlight();
+            }
+            break;
+        case MD_G_TAP:
+            menu_tap(g.tap_y);
             break;
         case MD_G_NONE:
             break;

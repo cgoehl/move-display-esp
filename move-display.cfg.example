@@ -14,6 +14,7 @@ bg = #000000            # background colour
 brightness = 80         # 1..100, as seen (exponential: 80 is about 26 % of full)
 dim_after = 60          # seconds without a picture before dimming; 0 = never
 dim_brightness = 10     # while dimmed, same scale; 0 = off
+ap_after = 20           # home Wi-Fi not found this long: own AP "move-disp"; 0 = never
 
 # The Move's ssh host key, pinned (from: ssh-keyscan -t ecdsa move.local).
 # Without it the key is learned on the first login and kept in

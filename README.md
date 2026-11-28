@@ -73,10 +73,17 @@ never replacing a file.
 
 ## Use
 
-- **Swipe up / down** anywhere: brightness, in even steps as seen, from
-  very dark (the pixels dim with the backlight) to full. **Double tap**:
-  backlight off and on. Until reset; `brightness` in `move-display.cfg` is
-  the start value.
+- **Swipe up / down** on the right half: brightness, in even steps as
+  seen, from very dark (the pixels dim with the backlight) to full.
+  **Double tap** on the right half: backlight off and on. Until reset;
+  `brightness` in `move-display.cfg` is the start value.
+- **Double tap on the left half**: the Wi-Fi menu. On the road, the Tab5
+  can be the access point: `AP: move-disp` (password from
+  `move-display.ap` on the card, shown in the menu; enter it once on the
+  Move), or `AP: same as home!` (your home network's name and password, so
+  the Move joins by itself; never use it at home). Without the home
+  network for 20 s it starts `move-disp` by itself, and stops it once the
+  home network is back. Details: [docs/CONCEPT.md](docs/CONCEPT.md#away-from-home-the-receivers-own-access-point).
 - When there is no picture, the screen says what is missing, layer by
   layer: Wi-Fi, name resolution (`move.local`), UDP 7690, the ssh start.
 

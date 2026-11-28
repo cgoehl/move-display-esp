@@ -3,10 +3,11 @@
 #include <math.h>
 #include <string.h>
 
-void md_gesture_init(struct md_gesture *g)
+void md_gesture_init(struct md_gesture *g, float swipe_x_min)
 {
     memset(g, 0, sizeof *g);
     g->last_level = -1;
+    g->swipe_x_min = swipe_x_min;
 }
 
 static int clamp(int v, int lo, int hi)
@@ -17,8 +18,11 @@ static int clamp(int v, int lo, int hi)
 enum md_g_event md_gesture_update(struct md_gesture *g, int pressed, float x, float y, uint64_t now_ms, int level,
                                   int *level_out)
 {
-    if (g->tap_pending && now_ms > g->tap_up_ms + MD_G_DOUBLE_TAP_MS) {
-        g->tap_pending = 0; /* a single tap: does nothing */
+    /* No second tap came in time: a single tap, reported while idle. */
+    int tap_expired = g->tap_pending && now_ms > g->tap_up_ms + MD_G_DOUBLE_TAP_MS;
+    if (tap_expired && !pressed && !g->down) {
+        g->tap_pending = 0;
+        return MD_G_TAP;
     }
     if (!pressed) {
         if (!g->down) {
@@ -32,10 +36,12 @@ enum md_g_event md_gesture_update(struct md_gesture *g, int pressed, float x, fl
         }
         if (g->tap_pending) {
             g->tap_pending = 0;
-            return MD_G_TOGGLE;
+            return MD_G_DOUBLE_TAP;
         }
         g->tap_pending = 1;
         g->tap_up_ms = now_ms;
+        g->tap_x = g->x0;
+        g->tap_y = g->y0;
         return MD_G_NONE;
     }
     if (!g->down) {
@@ -47,13 +53,18 @@ enum md_g_event md_gesture_update(struct md_gesture *g, int pressed, float x, fl
         g->t0 = now_ms;
         g->level0 = level;
         g->last_level = -1;
+        if (tap_expired) {
+            /* The touch starts as usual; this poll reports the old tap. */
+            g->tap_pending = 0;
+            return MD_G_TAP;
+        }
         return MD_G_TOUCH;
     }
     float dx = x - g->x0, dy = y - g->y0;
     if (!g->moved && (fabsf(dx) > MD_G_SLOP || fabsf(dy) > MD_G_SLOP)) {
         g->moved = 1;
-        /* Mostly vertical: a brightness swipe. Sideways: nothing. */
-        g->swiping = fabsf(dy) > fabsf(dx);
+        /* Mostly vertical, in the swipe area: a brightness swipe. */
+        g->swiping = fabsf(dy) > fabsf(dx) && g->x0 >= g->swipe_x_min;
         /* Measured from here, so the slop does not jump the level. */
         g->y0 = y;
         g->last_level = g->level0;

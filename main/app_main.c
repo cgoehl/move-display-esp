@@ -19,6 +19,7 @@
 #include "net.h"
 #include "ssh_start.h"
 #include "touch.h"
+#include "wlan.h"
 
 static const char *TAG = "main";
 
@@ -97,7 +98,8 @@ void app_main(void)
     touch_start(&cfg);
     status("move-display", "reading ssh key", NULL, NULL);
     int ssh = ssh_start_init(&cfg);
+    const char *ap_pass = wlan_ap_password_load();
     display_forget_status();
 
-    net_start(&cfg, ssh);
+    net_start(&cfg, ssh, ap_pass);
 }

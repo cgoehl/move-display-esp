@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.16)
 
 # The version shown in the log and in Launcher (esp_app_desc).
-set(PROJECT_VER "0.2.0")
+set(PROJECT_VER "0.3.0")
 
 # The board, a directory in boards/: scripts/build.sh BOARD.
 set(BOARD "tab5" CACHE STRING "board in boards/")

@@ -19,101 +19,22 @@
 #include "hal.h"
 #include "md_receiver.h"
 #include "md_sshstart.h"
+#include "menu.h"
 #include "ssh_start.h"
+#include "wlan.h"
 
 static const char *TAG = "net";
 
 #define RESOLVE_AGAIN_AFTER_NO_SIGNAL_MS 10000
-#define RECONNECT_DELAY_US (2 * 1000 * 1000)
-
-enum wifi_state { WIFI_CONNECTING, WIFI_UP, WIFI_FAILED };
+#define AP_RESOLVE_TRIES 3 /* then the device on our AP is taken to be the Move */
 
 static struct md_cfg s_cfg;
 static int s_ssh; /* ssh start possible (ssh_start_init) */
 static char s_hello_name[MD_HELLO_NAME_MAX + 1]; /* "move-display-<board>" */
-static volatile int s_wifi_state = WIFI_CONNECTING;
-static volatile int s_wifi_reason; /* last disconnect reason */
-static esp_timer_handle_t s_reconnect;
 
 static uint64_t now_ms(void)
 {
     return (uint64_t)(esp_timer_get_time() / 1000);
-}
-
-/* ---- Wi-Fi -------------------------------------------------------------------- */
-
-static void reconnect_cb(void *arg)
-{
-    (void)arg;
-    esp_wifi_connect();
-}
-
-static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
-{
-    (void)arg;
-    if (base == WIFI_EVENT && id == WIFI_EVENT_STA_START) {
-        ESP_LOGI(TAG, "wifi: connecting to \"%s\"", s_cfg.ssid);
-        esp_wifi_connect();
-    } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
-        const wifi_event_sta_disconnected_t *d = data;
-        s_wifi_reason = d ? d->reason : 0;
-        ESP_LOGW(TAG, "wifi: disconnected (reason %d)", s_wifi_reason);
-        s_wifi_state = s_wifi_state == WIFI_UP ? WIFI_CONNECTING : WIFI_FAILED;
-        esp_timer_stop(s_reconnect);
-        esp_timer_start_once(s_reconnect, RECONNECT_DELAY_US);
-    } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
-        const ip_event_got_ip_t *e = data;
-        ESP_LOGI(TAG, "wifi: up, " IPSTR, IP2STR(&e->ip_info.ip));
-        /* The largest single latency factor on this path (PROTOCOL.md). */
-        esp_wifi_set_ps(WIFI_PS_NONE);
-        s_wifi_state = WIFI_UP;
-    } else if (base == IP_EVENT && id == IP_EVENT_STA_LOST_IP) {
-        s_wifi_state = WIFI_CONNECTING;
-    }
-}
-
-static esp_err_t wifi_start(void)
-{
-    ESP_ERROR_CHECK(esp_netif_init());
-    ESP_ERROR_CHECK(esp_event_loop_create_default());
-    esp_netif_create_default_wifi_sta();
-    const esp_timer_create_args_t t = {.callback = reconnect_cb, .name = "wifi-reconnect"};
-    ESP_ERROR_CHECK(esp_timer_create(&t, &s_reconnect));
-
-    wifi_init_config_t init = WIFI_INIT_CONFIG_DEFAULT();
-    ESP_RETURN_ON_ERROR(esp_wifi_init(&init), TAG, "esp_wifi_init");
-    /* Never write the flash: Launcher and other apps own the NVS. */
-    ESP_RETURN_ON_ERROR(esp_wifi_set_storage(WIFI_STORAGE_RAM), TAG, "wifi storage");
-    ESP_ERROR_CHECK(esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID, on_event, NULL));
-    ESP_ERROR_CHECK(esp_event_handler_register(IP_EVENT, ESP_EVENT_ANY_ID, on_event, NULL));
-
-    wifi_config_t wc = {0};
-    memcpy(wc.sta.ssid, s_cfg.ssid, strlen(s_cfg.ssid)); /* up to 32 bytes, no NUL needed */
-    memcpy(wc.sta.password, s_cfg.pass, strlen(s_cfg.pass));
-    wc.sta.threshold.authmode = s_cfg.pass[0] ? WIFI_AUTH_WPA_PSK : WIFI_AUTH_OPEN;
-    wc.sta.pmf_cfg.capable = true;
-    wc.sta.sae_pwe_h2e = WPA3_SAE_PWE_BOTH;
-    ESP_RETURN_ON_ERROR(esp_wifi_set_mode(WIFI_MODE_STA), TAG, "wifi mode");
-    ESP_RETURN_ON_ERROR(esp_wifi_set_config(WIFI_IF_STA, &wc), TAG, "wifi config");
-    ESP_RETURN_ON_ERROR(esp_wifi_start(), TAG, "wifi start");
-    return ESP_OK;
-}
-
-/* The last disconnect reason, in the driver's terms. */
-static const char *wifi_problem(void)
-{
-    static char buf[24];
-    switch (s_wifi_reason) {
-    case WIFI_REASON_NO_AP_FOUND:
-        return "Wi-Fi: AP not found";
-    case WIFI_REASON_AUTH_FAIL:
-    case WIFI_REASON_4WAY_HANDSHAKE_TIMEOUT:
-    case WIFI_REASON_HANDSHAKE_TIMEOUT:
-        return "Wi-Fi: auth failed";
-    default:
-        snprintf(buf, sizeof buf, "Wi-Fi: reason %d", s_wifi_reason);
-        return buf;
-    }
 }
 
 /* ---- Finding the Move ------------------------------------------------------- */
@@ -232,28 +153,43 @@ static void mirror_task(void *arg)
     }
 
     for (;;) {
-        /* 1. Network up. */
-        while (s_wifi_state != WIFI_UP) {
-            show(s_wifi_state == WIFI_FAILED ? wifi_problem() : "Wi-Fi: connecting", s_cfg.ssid);
+        /* 1. Network up: a client with an address, or our AP with a device on it. */
+        while (!wlan_link_up()) {
+            wlan_poll();
+            if (!menu_service()) {
+                const char *lines[4];
+                show_lines(lines, wlan_status_lines(lines));
+            }
             display_service();
             display_dim(s_cfg.dim_after_s > 0 && now_ms() - no_signal_since > (uint64_t)s_cfg.dim_after_s * 1000);
             vTaskDelay(pdMS_TO_TICKS(200));
         }
+        uint32_t epoch = wlan_epoch();
 
         /* 2. Find the Move. A look-up again after no signal keeps the
          * screen as it is unless it fails. */
         struct in_addr move_ip;
         int found = 0;
-        if (!s_move_ip[0]) {
+        if (!s_move_ip[0] && !menu_service()) {
             show("resolving", s_cfg.host);
         }
-        while (s_wifi_state == WIFI_UP) {
+        for (int tries = 1; wlan_link_up() && wlan_epoch() == epoch; tries++) {
             if (resolve(s_cfg.host, &move_ip)) {
                 found = 1;
                 break;
             }
+            /* On our own AP the Move may not answer mDNS (yet): the
+             * device that took an address from us is the Move. */
+            if (tries >= AP_RESOLVE_TRIES && wlan_ap_client(&move_ip)) {
+                ESP_LOGI(TAG, "mirror: %s not resolved, using the device on our AP", s_cfg.host);
+                found = 1;
+                break;
+            }
             ESP_LOGI(TAG, "mirror: %s not resolved", s_cfg.host);
-            show(s_cfg.host, "name not resolved");
+            wlan_poll();
+            if (!menu_service()) {
+                show(s_cfg.host, "name not resolved");
+            }
             display_service();
             vTaskDelay(pdMS_TO_TICKS(1000));
         }
@@ -272,8 +208,14 @@ static void mirror_task(void *arg)
         }
         no_signal_since = no_signal_since ? no_signal_since : now_ms();
 
-        /* 3. Mirror until the link drops or the Move should be looked up again. */
-        while (s_wifi_state == WIFI_UP) {
+        /* 3. Mirror until the link drops, the mode changes, or the Move
+         * should be looked up again. */
+        while (wlan_link_up() && wlan_epoch() == epoch) {
+            wlan_poll();
+            int menu = menu_service();
+            if (menu) {
+                md_receiver_panel_overwritten(&s_rx); /* redraw the picture once it closes */
+            }
             uint8_t hello[MD_HELLO_MAX_LEN];
             size_t hn = md_receiver_poll_hello(&s_rx, now_ms(), s_hello_name, hello);
             if (hn) {
@@ -296,7 +238,7 @@ static void mirror_task(void *arg)
                 fl = sizeof from;
                 n = recvfrom(sock, s_datagram, sizeof s_datagram, MSG_DONTWAIT, (struct sockaddr *)&from, &fl);
             }
-            if (draw && !s_rx.no_signal) {
+            if (draw && !s_rx.no_signal && !menu) {
                 display_frame(s_rx.frame);
                 no_signal_since = 0;
                 display_dim(0);
@@ -319,7 +261,9 @@ static void mirror_task(void *arg)
                     no_signal_since = now_ms();
                 }
                 uint64_t for_ms = now_ms() - no_signal_since;
-                show_no_signal();
+                if (!menu) {
+                    show_no_signal();
+                }
                 display_dim(s_cfg.dim_after_s > 0 && for_ms > (uint64_t)s_cfg.dim_after_s * 1000);
                 /* The Move's address may have changed (DHCP): look it up
                  * again, at most every 10 s. */
@@ -334,12 +278,12 @@ static void mirror_task(void *arg)
     }
 }
 
-void net_start(const struct md_cfg *cfg, int ssh)
+void net_start(const struct md_cfg *cfg, int ssh, const char *ap_pass)
 {
     s_cfg = *cfg;
     s_ssh = ssh;
     snprintf(s_hello_name, sizeof s_hello_name, "move-display-%s", hal_board_name());
-    esp_err_t err = wifi_start();
+    esp_err_t err = wlan_start(cfg, ap_pass);
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "wifi: %s", esp_err_to_name(err));
         show("Wi-Fi init failed", esp_err_to_name(err));

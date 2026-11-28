@@ -1,9 +1,8 @@
 /*
- * Touch gestures for the backlight (docs/CONCEPT.md, "Touch"): a vertical
- * swipe sets the brightness, a double tap switches the backlight off and
- * on. Fed with one touch point per poll in the HAL's normalised space (the
- * picture as seen, x -1 left .. 1 right, y -1 bottom .. 1 top). No I/O;
- * tested on the PC.
+ * Touch gestures (docs/CONCEPT.md, "Touch"): vertical swipes for the
+ * brightness, single and double taps with where they were. Fed with one
+ * touch point per poll in the HAL's normalised space (the picture as seen,
+ * x -1 left .. 1 right, y -1 bottom .. 1 top). No I/O; tested on the PC.
  */
 #ifndef MD_GESTURE_H
 #define MD_GESTURE_H
@@ -19,8 +18,9 @@
 enum md_g_event {
     MD_G_NONE,
     MD_G_TOUCH,  /* a finger came down: activity (wakes a dimmed backlight) */
-    MD_G_LEVEL,  /* set the brightness to *level */
-    MD_G_TOGGLE, /* double tap: backlight off, or back on */
+    MD_G_LEVEL,      /* set the brightness to *level */
+    MD_G_TAP,        /* one tap, at (tap_x, tap_y); reported once no second tap followed */
+    MD_G_DOUBLE_TAP, /* two taps, the first at (tap_x, tap_y) */
 };
 
 struct md_gesture {
@@ -33,9 +33,12 @@ struct md_gesture {
     int last_level;
     int tap_pending;
     uint64_t tap_up_ms; /* end of the first tap */
+    float tap_x, tap_y; /* where the (first) tap was */
+    float swipe_x_min;  /* swipes only from x >= this (-1: anywhere) */
 };
 
-void md_gesture_init(struct md_gesture *g);
+/* swipe_x_min: where swipes may start, e.g. 0 for the right half. */
+void md_gesture_init(struct md_gesture *g, float swipe_x_min);
 
 /*
  * One poll: pressed, and if so where. `level` is the brightness now

@@ -15,6 +15,7 @@ void md_cfg_defaults(struct md_cfg *c)
     c->brightness = 80;
     c->dim_after_s = 60;
     c->dim_brightness = 10;
+    c->ap_after_s = 20;
 }
 
 static void set_err(char *err, size_t n, const char *msg)
@@ -198,6 +199,10 @@ static const char *apply(struct md_cfg *c, const char *key, const char *val)
     } else if (!strcmp(key, "dim_after")) {
         if (!parse_int(val, 0, 86400, &c->dim_after_s)) {
             return "dim_after: seconds";
+        }
+    } else if (!strcmp(key, "ap_after")) {
+        if (!parse_int(val, 0, 86400, &c->ap_after_s)) {
+            return "ap_after: seconds";
         }
     } else if (!strcmp(key, "dim_brightness")) {
         if (!parse_int(val, 0, 100, &c->dim_brightness)) {

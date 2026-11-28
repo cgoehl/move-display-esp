@@ -12,6 +12,7 @@
 #include "md_ssh.h"
 #include "md_sshstart.h"
 #include "md_text.h"
+#include "md_wifi.h"
 
 static int failures, checks;
 
@@ -472,7 +473,7 @@ static void test_gesture(void)
 {
     struct md_gesture g;
     int level = 0;
-    md_gesture_init(&g);
+    md_gesture_init(&g, -1.0f);
 
     /* Normalised: y up. Swipe up by 0.75 (half the full scale) from 50:
      * 100; then down to 26. */
@@ -485,35 +486,114 @@ static void test_gesture(void)
     CHECK(md_gesture_update(&g, 1, 0.01f, -0.46f, 80, 50, &level) == MD_G_LEVEL && level == 26);
     CHECK(md_gesture_update(&g, 0, 0, 0, 90, 50, &level) == MD_G_NONE); /* a swipe is no tap */
 
-    md_gesture_init(&g);
+    md_gesture_init(&g, -1.0f);
     md_gesture_update(&g, 1, 0.0f, 0.8f, 0, 20, &level);
     md_gesture_update(&g, 1, 0.0f, 0.7f, 10, 20, &level);
     CHECK(md_gesture_update(&g, 1, 0.0f, -0.9f, 20, 20, &level) == MD_G_LEVEL && level == MD_G_MIN_LEVEL);
 
     /* Sideways: nothing. */
-    md_gesture_init(&g);
+    md_gesture_init(&g, -1.0f);
     md_gesture_update(&g, 1, -0.8f, 0.0f, 0, 50, &level);
     CHECK(md_gesture_update(&g, 1, -0.6f, 0.02f, 10, 50, &level) == MD_G_NONE);
     CHECK(md_gesture_update(&g, 1, 0.5f, 0.6f, 20, 50, &level) == MD_G_NONE);
     md_gesture_update(&g, 0, 0, 0, 30, 50, &level);
 
-    /* Double tap toggles; a single tap does nothing; a slow pair does not count. */
-    md_gesture_init(&g);
-    CHECK(md_gesture_update(&g, 1, 0.1f, 0.1f, 1000, 50, &level) == MD_G_TOUCH);
+    /* Double tap, with where it was; a single tap once the window passed;
+     * a slow pair is two single taps. */
+    md_gesture_init(&g, -1.0f);
+    CHECK(md_gesture_update(&g, 1, -0.5f, 0.3f, 1000, 50, &level) == MD_G_TOUCH);
     CHECK(md_gesture_update(&g, 0, 0, 0, 1080, 50, &level) == MD_G_NONE);
-    CHECK(md_gesture_update(&g, 1, 0.11f, 0.1f, 1250, 50, &level) == MD_G_TOUCH);
-    CHECK(md_gesture_update(&g, 0, 0, 0, 1320, 50, &level) == MD_G_TOGGLE);
-    CHECK(md_gesture_update(&g, 1, 0.1f, 0.1f, 2000, 50, &level) == MD_G_TOUCH);
-    md_gesture_update(&g, 0, 0, 0, 2050, 50, &level);
-    CHECK(md_gesture_update(&g, 1, 0.1f, 0.1f, 2600, 50, &level) == MD_G_TOUCH); /* 550 ms later */
-    CHECK(md_gesture_update(&g, 0, 0, 0, 2650, 50, &level) == MD_G_NONE);
-    CHECK(md_gesture_update(&g, 0, 0, 0, 3100, 50, &level) == MD_G_NONE);
+    CHECK(md_gesture_update(&g, 1, -0.49f, 0.3f, 1250, 50, &level) == MD_G_TOUCH);
+    CHECK(md_gesture_update(&g, 0, 0, 0, 1320, 50, &level) == MD_G_DOUBLE_TAP && g.tap_x == -0.5f && g.tap_y == 0.3f);
+    CHECK(md_gesture_update(&g, 0, 0, 0, 2000, 50, &level) == MD_G_NONE); /* nothing pending */
+    CHECK(md_gesture_update(&g, 1, 0.2f, -0.4f, 2000, 50, &level) == MD_G_TOUCH);
+    CHECK(md_gesture_update(&g, 0, 0, 0, 2050, 50, &level) == MD_G_NONE);
+    CHECK(md_gesture_update(&g, 0, 0, 0, 2440, 50, &level) == MD_G_NONE); /* still in the window */
+    CHECK(md_gesture_update(&g, 0, 0, 0, 2460, 50, &level) == MD_G_TAP && g.tap_x == 0.2f && g.tap_y == -0.4f);
+    CHECK(md_gesture_update(&g, 0, 0, 0, 2480, 50, &level) == MD_G_NONE); /* once */
+    /* A tap, then the next touch only after the window: the old tap comes
+     * with that touch-down, and the new one is a tap of its own. */
+    CHECK(md_gesture_update(&g, 1, 0.1f, 0.1f, 3000, 50, &level) == MD_G_TOUCH);
+    md_gesture_update(&g, 0, 0, 0, 3050, 50, &level);
+    CHECK(md_gesture_update(&g, 1, 0.6f, 0.6f, 3600, 50, &level) == MD_G_TAP && g.tap_x == 0.1f);
+    CHECK(md_gesture_update(&g, 0, 0, 0, 3650, 50, &level) == MD_G_NONE);
+    CHECK(md_gesture_update(&g, 0, 0, 0, 4100, 50, &level) == MD_G_TAP && g.tap_x == 0.6f);
+    /* Swipes only from the right half when asked; the left half swipes nothing. */
+    md_gesture_init(&g, 0.0f);
+    md_gesture_update(&g, 1, -0.5f, 0.0f, 0, 50, &level);
+    CHECK(md_gesture_update(&g, 1, -0.5f, 0.5f, 20, 50, &level) == MD_G_NONE);
+    CHECK(md_gesture_update(&g, 1, -0.5f, 0.9f, 40, 50, &level) == MD_G_NONE);
+    md_gesture_update(&g, 0, 0, 0, 60, 50, &level);
+    md_gesture_update(&g, 1, 0.5f, 0.0f, 100, 50, &level);
+    md_gesture_update(&g, 1, 0.5f, 0.1f, 120, 50, &level);
+    CHECK(md_gesture_update(&g, 1, 0.5f, 0.85f, 140, 50, &level) == MD_G_LEVEL && level == 100);
+    md_gesture_update(&g, 0, 0, 0, 160, 50, &level);
+
     /* A long press is no tap. */
-    md_gesture_init(&g);
+    md_gesture_init(&g, -1.0f);
     md_gesture_update(&g, 1, 0.1f, 0.1f, 0, 50, &level);
     md_gesture_update(&g, 0, 0, 0, 50, 50, &level);
     md_gesture_update(&g, 1, 0.1f, 0.1f, 100, 50, &level);
     CHECK(md_gesture_update(&g, 0, 0, 0, 500, 50, &level) == MD_G_NONE);
+}
+
+static void test_wifi(void)
+{
+    char pw[MD_WIFI_AP_PASS_LEN + 1];
+    uint8_t rnd[64];
+    for (int i = 0; i < 64; i++) {
+        rnd[i] = (uint8_t)(i * 37 + 11);
+    }
+    CHECK(md_wifi_pass_from_random(rnd, sizeof rnd, pw) == 1 && strlen(pw) == MD_WIFI_AP_PASS_LEN);
+    int ok = 1;
+    for (int i = 0; i < MD_WIFI_AP_PASS_LEN; i++) {
+        ok &= pw[i] >= 'a' && pw[i] <= 'z';
+    }
+    CHECK(ok);
+    /* Bytes 234..255 are skipped (no bias towards the first letters). */
+    uint8_t skip[20] = {234, 240, 250, 255};
+    for (int i = 4; i < 20; i++) {
+        skip[i] = (uint8_t)(i - 4);
+    }
+    CHECK(md_wifi_pass_from_random(skip, sizeof skip, pw) == 1 && !strcmp(pw, "abcdefghijklmnop"));
+    CHECK(md_wifi_pass_from_random(skip, 10, pw) == 0); /* ran out */
+    /* Every value 0..233 maps evenly: 9 times each of the 26 letters. */
+    int count[26] = {0};
+    for (int v = 0; v < 234; v++) {
+        uint8_t sixteen[16];
+        char one[MD_WIFI_AP_PASS_LEN + 1];
+        memset(sixteen, v, sizeof sixteen);
+        md_wifi_pass_from_random(sixteen, 16, one);
+        count[one[0] - 'a']++;
+    }
+    int even = 1;
+    for (int i = 0; i < 26; i++) {
+        even &= count[i] == 9;
+    }
+    CHECK(even);
+
+    /* Reading takes any WPA2 passphrase: the first line, trimmed. */
+    char rd[MD_WIFI_PASS_MAX + 1];
+    CHECK(md_wifi_pass_parse("kqxbqzmeaozdwhel\n", 17, rd) == 1 && !strcmp(rd, "kqxbqzmeaozdwhel"));
+    CHECK(md_wifi_pass_parse("k3x9q2m7a0z4w8e1", 16, rd) == 1); /* the first format, with digits */
+    CHECK(md_wifi_pass_parse("  My Own Pass 1!\r\nmore\n", 24, rd) == 1 && !strcmp(rd, "My Own Pass 1!"));
+    CHECK(md_wifi_pass_parse("short", 5, rd) == 0);        /* WPA2 needs 8 */
+    CHECK(md_wifi_pass_parse("\n\n", 2, rd) == 0);
+    char big[70];
+    memset(big, 'a', sizeof big);
+    CHECK(md_wifi_pass_parse(big, 63, rd) == 1 && md_wifi_pass_parse(big, 64, rd) == 0);
+    CHECK(md_wifi_pass_parse("tab\there12", 11, rd) == 0); /* control characters */
+
+    /* Menu taps: line of a 5-line status screen. */
+    CHECK(md_text_line_at(5, 1) == -1 && md_text_line_at(5, 2) == 0 && md_text_line_at(5, 13) == 0);
+    CHECK(md_text_line_at(5, 14) == 1 && md_text_line_at(5, 61) == 4 && md_text_line_at(5, 62) == -1);
+    CHECK(md_text_line_at(3, 14) == 0 && md_text_line_at(3, 49) == 2 && md_text_line_at(3, 50) == -1);
+
+    struct md_cfg c;
+    char err[32];
+    CHECK(parse(&c, "ssid = a\n", err) == 0 && c.ap_after_s == 20);
+    CHECK(parse(&c, "ssid = a\nap_after = 0\n", err) == 0 && c.ap_after_s == 0);
+    CHECK(parse(&c, "ssid = a\nap_after = x\n", err) == 2);
 }
 
 static void test_light(void)
@@ -569,6 +649,7 @@ int main(int argc, char **argv)
     test_touch_mapping();
     test_gesture();
     test_light();
+    test_wifi();
     printf("%d checks, %d failed\n", checks, failures);
     return failures ? 1 : 0;
 }

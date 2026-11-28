@@ -23,10 +23,11 @@ receivers can mirror at the same time.
    - no NVS writes (Wi-Fi config storage is `WIFI_STORAGE_RAM`,
      `nvs_flash_init` is never called), no `otadata`, no `esp_ota_*` calls,
      no coredump to flash;
-   - storage is left as it was, except for the firmware's own ssh files:
-     on first boot it creates `move-display.key` and `move-display.key.pub`,
-     and after the first login `move-display.known_host` (create-only, each
-     once; see [SSH_START.md](SSH_START.md)).
+   - storage is left as it was, except for the firmware's own files: on
+     first boot it creates `move-display.key`, `move-display.key.pub` and
+     `move-display.ap` (the own AP's password), and after the first login
+     `move-display.known_host` (create-only, each once; see
+     [SSH_START.md](SSH_START.md)).
 2. **Board constraints are the board's.** The Tab5's (Launcher, the stock
    Wi-Fi co-processor firmware and the pinned components that go with it)
    are in [boards/tab5/README.md](../boards/tab5/README.md).
@@ -103,6 +104,7 @@ bg = #000000            # background colour
 brightness = 80         # 1..100, as seen (exponential: 80 is about 26 % of full)
 dim_after = 60          # seconds without a picture before dimming; 0 = never
 dim_brightness = 10     # while dimmed, same scale; 0 = off
+ap_after = 20           # no network this long: own AP move-disp; 0 = never
 host_key = ecdsa-sha2-nistp256 AAAA…   # optional: pin the Move's ssh host key
 ```
 
@@ -131,6 +133,48 @@ Launcher does on the Tab5. Nothing else uses it.
   key that can only do that, then retried after 10 s, 30 s and every 60 s.
   See [SSH_START.md](SSH_START.md).
 
+## Away from home: the receiver's own access point
+
+No home network on the road: the receiver can be the access point, and the
+Move joins it as a normal Wi-Fi client. Everything else stays the same
+(UDP 7690, mDNS `move.local`, the ssh start and its keys). The AP runs a
+DHCP server (192.168.4.x); if `move.local` does not answer within three
+tries, the device that took an address from us is taken to be the Move.
+
+| mode | what | how it starts |
+|---|---|---|
+| client | the configured network (`ssid`, `pass`) | at boot; menu |
+| AP: same as home | an AP with the configured `ssid` and `pass`: a Move that knows the home network joins by itself, nothing to set up | menu only, until reset. **Never at home**: phones and the Move would roam to a network without internet |
+| AP: move-disp | an AP `move-disp` with the password from `move-display.ap` | menu; and by itself when the configured network is not there for `ap_after` seconds (default 20, 0 = never) |
+
+- `move-display.ap` is made on first boot like the ssh key: 16 random
+  lowercase letters (about 75 bits, hardware RNG, unbiased; no digits, which
+  are clumsy to type on the Move), one line, create-only. Delete it for a
+  new one. That format is only how a new one is made: any WPA2 passphrase
+  (8 to 63 printable characters) on the file's first line is used as it
+  is, so you can put your own there. The menu shows it; enter it on the
+  Move once (Settings → Wi-Fi → `move-disp`), the Move remembers it. A
+  phone on `move-disp` reaches Schwung Manager too.
+- The fallback runs as AP and client at once and keeps trying the
+  configured network; when that is back (the router was only rebooting),
+  the AP goes away and it is a plain client again. A mode picked in the
+  menu stays until another is picked or the board resets; nothing is
+  written (the firmware never rewrites a file).
+- WPA2-PSK, channel 6, up to 4 devices. The AP's mode, address and the
+  menu are in `main/wlan.c` and `main/menu.c`; boards need nothing for it
+  (on the Tab5 the C6 does the AP, through esp_hosted).
+
+The menu (double tap on the left half; tap a line; closes by itself after
+30 s), the current mode marked `*`:
+
+```
+      Wi-Fi mode
+   *client: uurt
+  AP: same as home!
+    AP: move-disp
+ pw: kqxbqzmeaozdwhel
+```
+
 ## Power
 
 The backlight dims to `dim_brightness` after `dim_after` seconds without a
@@ -143,8 +187,10 @@ as seen; `core/md_gesture` does the rest, tested on the PC):
 
 | gesture | does |
 |---|---|
-| swipe up / down, anywhere | brightness follows the finger: three quarters of the screen height is the whole range, level 1–100 |
-| double tap | backlight off, or back on |
+| swipe up / down, **right half** | brightness follows the finger: three quarters of the screen height is the whole range, level 1–100 |
+| double tap, right half | backlight off, or back on |
+| double tap, **left half** | the Wi-Fi menu, open or closed ("Away from home") |
+| tap a line (menu open) | choose that Wi-Fi mode |
 | any touch | wakes a dimmed backlight for `dim_after` seconds |
 
 Levels are brightness as seen: the eye sees ratios, so the light is

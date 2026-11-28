@@ -16,4 +16,8 @@
 /* Clears `frame` and draws `n` lines (NULL entries are blank lines). */
 void md_text_status(uint8_t frame[MD_FRAME_BYTES], const char *const *lines, int n);
 
+/* Which of `n` lines is at source row y (0..63, may be outside), or -1:
+ * for taps on a menu drawn by md_text_status. */
+int md_text_line_at(int n, int y);
+
 #endif

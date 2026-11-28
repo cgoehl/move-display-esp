@@ -7,6 +7,7 @@
 
 #include "md_cfg.h"
 
-/* Starts Wi-Fi (never writes NVS) and the mirror task. ssh: the daemon may
- * be started over ssh (ssh_start_init succeeded). */
-void net_start(const struct md_cfg *cfg, int ssh);
+/* Starts Wi-Fi (never writes NVS; wifi.h) and the mirror task. ssh: the
+ * daemon may be started over ssh (ssh_start_init succeeded). ap_pass: the
+ * own AP's password (wifi_ap_password_load), or NULL. */
+void net_start(const struct md_cfg *cfg, int ssh, const char *ap_pass);

@@ -85,9 +85,12 @@ int hal_touch_read(float *x, float *y)
     }
     int vx, vy;
     md_render_view_from_panel(px[0], py[0], s_rotation, &vx, &vy);
-    /* View pixels (1280x720, y down) to -1..1, y up. */
-    *x = (float)vx * 2.0f / (MD_VIEW_W - 1) - 1.0f;
-    *y = 1.0f - (float)vy * 2.0f / (MD_VIEW_H - 1);
+    /* View pixels (1280x720, y down) to the picture (1280x640, 40 px bars
+     * above and below) as -1..1, y up. */
+    const float pic_w = MD_SRC_W * MD_SCALE, pic_h = MD_SRC_H * MD_SCALE;
+    const float left = (MD_VIEW_W - pic_w) / 2, top = (MD_VIEW_H - pic_h) / 2;
+    *x = ((float)vx + 0.5f - left) * 2.0f / pic_w - 1.0f;
+    *y = 1.0f - ((float)vy + 0.5f - top) * 2.0f / pic_h;
     return 1;
 }
 

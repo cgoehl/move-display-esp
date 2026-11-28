@@ -20,7 +20,8 @@ M5Stack Tab5 first).
   the Tab5 through Launcher): no NVS (`WIFI_STORAGE_RAM`, no
   `nvs_flash_init`), no `otadata`, no `esp_ota_*`, no coredump to flash. No
   data partitions. On storage, write only our own ssh files
-  (`move-display.key`, `.key.pub`, `.known_host`), create-only
+  (`move-display.key`, `.key.pub`, `.known_host`) and the AP password
+  (`move-display.ap`), create-only
   (`hal_storage_write_new`), never anything else.
 - **`main/` uses only `hal.h`** for hardware. Board code stays in
   `boards/<board>/board`; a board never reaches into `main/`.

@@ -23,6 +23,7 @@ struct md_cfg {
     int brightness;     /* 1..100, as seen (md_light) */
     int dim_after_s;    /* 0 = never */
     int dim_brightness; /* 0..100, same scale */
+    int ap_after_s;     /* no network this long: AP move-disp (0 = never) */
     struct md_hostkey host_key; /* pinned Move ssh host key; len 0: trust on first use */
 };
 

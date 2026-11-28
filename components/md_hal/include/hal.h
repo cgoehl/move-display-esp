@@ -56,9 +56,11 @@ int hal_display_set_light(float light);
 int hal_touch_init(int rotation);
 
 /*
- * One poll. 1 and the first touch point if pressed, in the picture as seen:
- * x from -1 (left) to 1 (right), y from -1 (bottom) to 1 (top), each axis
- * on its own (not square on a non-square panel).
+ * One poll. 1 and the first touch point if pressed, relative to the
+ * picture (the scaled 128x64 frame) as seen: x from -1 (left edge) to 1
+ * (right edge), y from -1 (bottom) to 1 (top), each axis on its own.
+ * Outside the picture (bars around it) the values go beyond -1..1. So a
+ * tap at y maps to source row (1 - y) / 2 * 64 on every board.
  */
 int hal_touch_read(float *x, float *y);
 

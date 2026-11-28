@@ -46,3 +46,15 @@ void md_text_status(uint8_t frame[MD_FRAME_BYTES], const char *const *lines, int
         }
     }
 }
+
+int md_text_line_at(int n, int y)
+{
+    if (n > MD_TEXT_MAX_LINES) {
+        n = MD_TEXT_MAX_LINES;
+    }
+    int top = (MD_SRC_H - n * 12) / 2;
+    if (n <= 0 || y < top || y >= top + n * 12) {
+        return -1;
+    }
+    return (y - top) / 12;
+}

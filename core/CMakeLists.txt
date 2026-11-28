@@ -10,5 +10,6 @@ idf_component_register(
         "md_ssh.c"
         "md_sshstart.c"
         "md_text.c"
+        "md_wifi.c"
     INCLUDE_DIRS "."
 )

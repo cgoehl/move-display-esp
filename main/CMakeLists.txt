@@ -5,9 +5,11 @@ idf_component_register(
         "app_main.c"
         "display.c"
         "md_ssh_client.c"
+        "menu.c"
         "net.c"
         "ssh_start.c"
         "touch.c"
+        "wlan.c"
     INCLUDE_DIRS "."
     REQUIRES
         board
